@@ -19,7 +19,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let img = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "Window Layout") {
+        if let img = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "Window Layout") {
             img.isTemplate = true
             statusItem.button?.image = img
             statusItem.button?.imagePosition = .imageLeading
