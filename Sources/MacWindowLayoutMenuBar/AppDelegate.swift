@@ -178,10 +178,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         restoring = true
         let launched = WindowManager.launchMissingApps(layout)
+        let opened = OpenedApps()
         for (i, delay) in passes.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 self.axQueue.async {
-                    var result = WindowManager.restore(layout)
+                    // Every pass but the last may open missing windows, so the last one can place them.
+                    var result = WindowManager.restore(layout, openFor: i < passes.count - 1 ? opened : nil)
                     result.launched = launched
                     DispatchQueue.main.async {
                         let last = i == passes.count - 1

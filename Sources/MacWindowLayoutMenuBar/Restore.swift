@@ -11,6 +11,7 @@ struct RestoreResult {
     var notFound = 0     // saved windows with no open window to match (yet)
     var refused = 0      // the app ignored the move/resize
     var launched = 0     // saved apps that weren't running and were opened
+    var opened = 0       // new windows opened for apps with fewer windows than saved
 
     var summary: String {
         var parts = ["\(moved) moved"]
@@ -18,9 +19,13 @@ struct RestoreResult {
         if notFound > 0 { parts.append("\(notFound) not found") }
         if refused > 0 { parts.append("\(refused) refused") }
         if launched > 0 { parts.append("\(launched) apps opened") }
+        if opened > 0 { parts.append("\(opened) windows opened") }
         return parts.joined(separator: ", ")
     }
 }
+
+/// Apps a restore run has already opened new windows for (touched only on the AX queue).
+final class OpenedApps { var bundleIDs = Set<String>() }
 
 extension WindowManager {
 
@@ -98,7 +103,13 @@ extension WindowManager {
     /// by closest size (window order changes with focus; size rarely does).
     /// Windows keep the Desktop they're on: macOS doesn't let other apps move
     /// windows between Spaces.
-    static func restore(_ layout: Layout) -> RestoreResult {
+    ///
+    /// `openFor`, when given, lets this pass open new windows (via the app's
+    /// own "New … Window" menu item) for apps that have fewer windows than
+    /// saved, e.g. two Terminal windows saved but only one reopened. Each app
+    /// gets that at most once per restore (the set records it); a later pass
+    /// places the new windows.
+    static func restore(_ layout: Layout, openFor: OpenedApps? = nil) -> RestoreResult {
         var result = RestoreResult()
         let running = runningApps()
         for (bundleID, saved) in Dictionary(grouping: layout.windows, by: \.bundleID) {
@@ -107,6 +118,12 @@ extension WindowManager {
                 continue
             }
             var live = allSpacesWindows(of: app)
+            if let done = openFor, !live.isEmpty, live.count < saved.count, app.isFinishedLaunching,
+               !done.bundleIDs.contains(bundleID) {
+                done.bundleIDs.insert(bundleID)
+                result.opened += openNewWindows(app, count: saved.count - live.count)
+                continue   // placed on the next pass, once they exist
+            }
             var pairs: [(StoredWindow, LiveWindow)] = []
             var unmatched: [StoredWindow] = []
             for s in saved.sorted(by: { $0.index < $1.index }) {
@@ -139,6 +156,38 @@ extension WindowManager {
             }
         }
         return result
+    }
+
+    /// Opens `count` new windows in `app` by pressing its ⌘N menu item, but
+    /// only when that item is a *window* (Terminal "New Window with Profile",
+    /// Finder "New Finder Window", Safari "New Window"), never a document
+    /// (TextEdit "New"), so no stray untitled documents. Returns how many.
+    static func openNewWindows(_ app: NSRunningApplication, count: Int) -> Int {
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 2.0)
+        guard let bar = attribute(axApp, kAXMenuBarAttribute) else { return 0 }
+        guard let item = newWindowItem(in: bar as! AXUIElement, depth: 0) else { return 0 }
+        var opened = 0
+        for _ in 0..<count where AXUIElementPerformAction(item, kAXPressAction as CFString) == .success {
+            opened += 1
+            usleep(300_000)
+        }
+        return opened
+    }
+
+    private static func newWindowItem(in element: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth < 5, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+        for c in children {
+            let title = (attribute(c, kAXTitleAttribute) as? String) ?? ""
+            let key = (attribute(c, kAXMenuItemCmdCharAttribute) as? String) ?? ""
+            let mods = (attribute(c, kAXMenuItemCmdModifiersAttribute) as? Int) ?? -1
+            if key.uppercased() == "N", mods == 0, title.localizedCaseInsensitiveContains("window"),
+               (attribute(c, kAXEnabledAttribute) as? Bool) != false {
+                return c
+            }
+            if let found = newWindowItem(in: c, depth: depth + 1) { return found }
+        }
+        return nil
     }
 
     /// Size, then position, then size again: a window moving onto a smaller

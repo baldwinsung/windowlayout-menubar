@@ -80,6 +80,11 @@ flowchart LR
   already in place are left alone, and the menu shows the last result, such as
   "Restored at login 9:02 AM: 8 moved, 2 in place".
 - Windows on every Desktop are moved, not just the current one.
+- If an app reopens fewer windows than were saved (two Terminal windows saved,
+  one reopened), restore opens the rest with the app's own ⌘N *New … Window*
+  menu item, once per restore, and places them on the next pass. Apps whose ⌘N
+  makes a document rather than a window (TextEdit) are left alone. New windows
+  open on the current Desktop.
 - **Limit:** macOS doesn't let one app move another app's window to a
   *different* Desktop. A window that reopens on another Desktop gets its saved
   position and size there. macOS normally reopens apps on their previous
