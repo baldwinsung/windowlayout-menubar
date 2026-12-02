@@ -33,6 +33,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         if !WindowManager.isTrusted { WindowManager.requestTrust() }
+        // Screen Recording only lets macOS share the titles of windows on
+        // other Spaces; nothing is captured. Asked once, like Accessibility.
+        if !WindowManager.canReadAllTitles { WindowManager.requestTitleAccess() }
 
         // Quiet update check shortly after launch: only retitles the
         // Help menu item if a newer release exists.
@@ -45,6 +48,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let save = NSMenuItem(title: "Save Window Layout", action: #selector(saveLayout), keyEquivalent: "")
         save.target = self
         menu.addItem(save)
+
+        if !WindowManager.canReadAllTitles {
+            let titles = NSMenuItem(title: "⚠️  Allow Screen Recording for Window Titles…", action: #selector(askForTitleAccess), keyEquivalent: "")
+            titles.target = self
+            titles.toolTip = "Without it, windows on other Spaces are saved without their titles."
+            menu.addItem(titles)
+        }
 
         let displays = Displays.current()
         let status: String
@@ -129,6 +139,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// macOS applies a new Screen Recording grant only after the app relaunches.
+    @objc func askForTitleAccess() {
+        bringToFront()
+        let alert = NSAlert()
+        alert.window.level = .floating
+        alert.messageText = "Allow Screen Recording for window titles"
+        alert.informativeText = """
+            macOS only shares the titles of windows on other Spaces with apps that have Screen Recording \
+            permission. MacWindowLayoutMenuBar never captures your screen; without it, those windows are \
+            still saved, just untitled.
+
+            Turn on MacWindowLayoutMenuBar in System Settings → Privacy & Security → Screen Recording, \
+            then choose Quit & Reopen.
+            """
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Quit & Reopen")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            WindowManager.requestTitleAccess()
+            WindowManager.openScreenRecordingSettings()
+        case .alertSecondButtonReturn:
+            relaunch()
+        default:
+            break
+        }
+    }
+
+    func relaunch() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 1 && open \"$0\"", Bundle.main.bundlePath]
+        try? task.run()   // detached: survives terminate
+        NSApp.terminate(nil)
+    }
+
     // MARK: - Preferences
 
     @objc func toggleLaunchAtLogin() {
@@ -162,7 +208,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add("Saves where your windows are on every Space (Desktop), for the displays connected right now.\n\n", font: body)
         add("Permissions\n", font: bold)
-        add("Accessibility, to read other apps' windows. Optional: Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
+        add("Accessibility, to read other apps' windows. Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
         add("Privacy\n", font: bold)
         add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)

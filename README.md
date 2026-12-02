@@ -40,16 +40,18 @@ Settings → Privacy & Security → Accessibility → turn on
 
 Releases are ad-hoc signed (no Apple Developer ID), and macOS ties the
 permission to the signature, so each upgrade needs it again. `install.sh`
-clears the stale entry so you get a clean prompt.
+clears the stale entries so you get clean prompts.
 
-### Window titles on other Spaces (optional)
+### Screen Recording permission (window titles)
 
 macOS only gives window titles of *other* Spaces to apps with **Screen
-Recording** permission. Without it, those windows are still saved (app,
-position, size, Desktop) with an empty title; windows on the current Space
-always get their titles. To get every title: System Settings → Privacy &
-Security → Screen Recording → turn on **MacWindowLayoutMenuBar**, then quit and
-reopen it. The app never captures the screen.
+Recording** permission, so the app asks for it on first launch too. Turn on
+**MacWindowLayoutMenuBar** under System Settings → Privacy & Security →
+Screen Recording, then reopen it (macOS applies it after a relaunch). Until
+then the menu shows **⚠️ Allow Screen Recording for Window Titles…** with a
+**Quit & Reopen** button, and windows on other Spaces are saved untitled.
+The app never captures the screen. Like Accessibility, it's needed again
+after each upgrade; `install.sh` resets both.
 
 ### How all Spaces are read
 

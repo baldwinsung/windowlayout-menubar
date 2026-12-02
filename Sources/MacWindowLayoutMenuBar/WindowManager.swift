@@ -31,6 +31,20 @@ enum WindowManager {
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
+    /// Screen Recording permission: macOS hides window titles of other Spaces without it.
+    static var canReadAllTitles: Bool { CGPreflightScreenCaptureAccess() }
+
+    /// Shows macOS's Screen Recording prompt the first time; afterwards a no-op.
+    static func requestTitleAccess() {
+        _ = CGRequestScreenCaptureAccess()
+    }
+
+    static func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     static func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
