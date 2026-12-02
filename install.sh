@@ -1,10 +1,8 @@
 #!/bin/bash
 # install.sh — install or upgrade MacWindowLayoutMenuBar from a GitHub release.
 #
-#   One-liner (latest release; public repo):
+#   One-liner (latest release):
 #     curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/install.sh | bash
-#   While the repo is private, with the gh CLI logged in:
-#     gh api repos/baldwinsung/windowlayout-menubar/contents/install.sh --jq .content | base64 -D | bash
 #   A specific release:   ... | bash -s -- v1.0.12
 #   Local files (used by build.sh):
 #     install.sh --zip MacWindowLayoutMenuBar.zip --sha256 MacWindowLayoutMenuBar.zip.sha256

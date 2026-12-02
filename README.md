@@ -9,7 +9,7 @@ The menu shows how many windows were saved and when.
 The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/proxy-menubar):
 **Preferences → Open at Login**, and **Help → About**, **Check for Updates…** and
 **GitHub**. Check for Updates… also runs quietly at launch and retitles the item
-**⬆︎ Update to …** when a newer release is out (public repo only).
+**⬆︎ Update to …** when a newer release is out.
 
 > ⚠️ **Disclaimer:** This software is provided "as is", without warranty of any kind. The author(s) are not liable for any damages or issues arising from the use of this software. Use at your own risk. See [LICENSE](LICENSE) for full details.
 
@@ -17,19 +17,19 @@ The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/prox
 
 ---
 
-## Install
-
-The repository is **private** for now:
+## Install / upgrade
 
 ```bash
-# With the GitHub CLI logged in (gh auth login):
-gh api repos/baldwinsung/windowlayout-menubar/contents/install.sh --jq .content | base64 -D | bash
-
-# Or from source (needs Xcode command line tools: xcode-select --install):
-git clone git@github.com:baldwinsung/windowlayout-menubar.git && cd windowlayout-menubar && ./build.sh
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/install.sh | bash
 ```
 
-Once public: `curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/install.sh | bash`
+Downloads the latest [release](https://github.com/baldwinsung/windowlayout-menubar/releases),
+checks its SHA-256, quits the running app, installs to `/Applications` and
+relaunches. Help → **Check for Updates…** does the same from the menu. Behind
+a proxy, `export https_proxy=…` first (curl doesn't read PAC files).
+
+From source (needs Xcode command line tools: `xcode-select --install`):
+`git clone https://github.com/baldwinsung/windowlayout-menubar.git && cd windowlayout-menubar && ./build.sh`
 
 ### Accessibility permission
 

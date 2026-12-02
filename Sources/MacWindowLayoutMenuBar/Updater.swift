@@ -41,7 +41,7 @@ enum Updater {
         URLSession.shared.dataTask(with: req) { data, resp, err in
             if let err = err { return completion(.failure(err)) }
             if (resp as? HTTPURLResponse)?.statusCode == 404 {
-                return completion(.failure(UpdateError("No public release found. While the GitHub repository is private, update with install.sh and the gh CLI, or build.sh (see the README).")))
+                return completion(.failure(UpdateError("No release found on GitHub (HTTP 404).")))
             }
             guard (resp as? HTTPURLResponse)?.statusCode == 200, let data = data,
                   let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
