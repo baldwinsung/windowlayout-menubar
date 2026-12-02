@@ -1,11 +1,16 @@
 # 🪟 MacWindowLayoutMenuBar
 
-A tiny native macOS menu bar app with one job: **Save Window Layout**.
+A tiny native macOS menu bar app: **save your window layout, and get it back
+when you log in.**
 
-Click the icon → **Save Window Layout**. It records where every window of
-every open app is (position, size and which Desktop/Space it's on), across
-**all Spaces**, for the displays connected right now.
-The menu shows how many windows were saved and when.
+- **Save Window Layout** records where every window of every open app is
+  (position, size and which Desktop/Space it's on), across **all Spaces**,
+  for the displays connected right now.
+- **Restore Window Layout** opens any saved app that isn't running and puts
+  every window back where it was saved.
+- **Restore at Login** (Preferences, on by default) does that automatically
+  each time you log in. It needs **Open at Login**, which the app turns on at
+  first launch.
 
 The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/proxy-menubar):
 **Preferences → Open at Login**, and **Help → About**, **Check for Updates…** and
@@ -60,6 +65,28 @@ window list (`CGWindowListCopyWindowInfo`, every Space) and asks which Space
 each window is on through the private CoreGraphics/SkyLight calls that window
 tools such as AltTab and yabai use. They're looked up at run time: if a
 future macOS drops them, the app falls back to saving the current Space only.
+
+## How restore works
+
+```mermaid
+flowchart LR
+  L[Log in] --> O[App opens at login]
+  O --> A[Open saved apps<br/>that aren't running]
+  A --> P[Pass at 10 s, 30 s, 60 s:<br/>match windows by title,<br/>then by size]
+  P --> M[Move + resize via<br/>Accessibility]
+```
+
+- Several passes, because apps take a while to reopen their windows. Windows
+  already in place are left alone, and the menu shows the last result, such as
+  "Restored at login 9:02 AM: 8 moved, 2 in place".
+- Windows on every Desktop are moved, not just the current one.
+- **Limit:** macOS doesn't let one app move another app's window to a
+  *different* Desktop. A window that reopens on another Desktop gets its saved
+  position and size there. macOS normally reopens apps on their previous
+  Desktops (System Settings → General → Login Items → *Reopen windows when
+  logging back in* helps).
+- A manual launch or an update relaunch doesn't restore on its own: only a
+  launch within 3 minutes of logging in does.
 
 ## What gets saved
 

@@ -5,7 +5,8 @@
 import Cocoa
 import ServiceManagement
 
-/// One menu: Save Window Layout, when it was last saved, Preferences, Help, Quit.
+/// One menu: Save / Restore Window Layout, their status, Preferences, Help, Quit.
+/// With Restore at Login on, logging in reopens the saved apps and puts their windows back.
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     let store = LayoutStore.shared
@@ -16,6 +17,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var updateTitle = "Check for Updates…"
     var pendingRelease: Updater.Release?
     static let repoURL = "https://github.com/baldwinsung/windowlayout-menubar"
+    var lastRestore: String?
+    var restoring = false
+
+    let kRestoreAtLogin = "restore_at_login"
+    let kLoginItemSetUp = "login_item_set_up"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -37,6 +43,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // other Spaces; nothing is captured. Asked once, like Accessibility.
         if !WindowManager.canReadAllTitles { WindowManager.requestTitleAccess() }
 
+        // Restoring at login needs the app to open at login: switch that on
+        // once, on first launch. The user can still turn it off in Preferences.
+        let d = UserDefaults.standard
+        d.register(defaults: [kRestoreAtLogin: true])
+        if !d.bool(forKey: kLoginItemSetUp) {
+            d.set(true, forKey: kLoginItemSetUp)
+            try? SMAppService.mainApp.register()
+        }
+        if d.bool(forKey: kRestoreAtLogin) && WindowManager.launchedAtLogin() {
+            restoreLayout(reason: "at login", passes: [10, 30, 60])
+        }
+
         // Quiet update check shortly after launch: only retitles the
         // Help menu item if a newer release exists.
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.runUpdateCheck(quiet: true) }
@@ -48,6 +66,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let save = NSMenuItem(title: "Save Window Layout", action: #selector(saveLayout), keyEquivalent: "")
         save.target = self
         menu.addItem(save)
+
+        let restore = NSMenuItem(title: "Restore Window Layout", action: #selector(restoreNow), keyEquivalent: "")
+        restore.target = self
+        restore.isEnabled = store.layouts[Displays.configKey(Displays.current())] != nil && !restoring
+        menu.addItem(restore)
 
         if !WindowManager.canReadAllTitles {
             let titles = NSMenuItem(title: "⚠️  Allow Screen Recording for Window Titles…", action: #selector(askForTitleAccess), keyEquivalent: "")
@@ -75,6 +98,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .foregroundColor: NSColor.secondaryLabelColor])
         info.isEnabled = false
         menu.addItem(info)
+        if let last = restoring ? "Restoring…" : lastRestore {
+            let r = NSMenuItem(title: last, action: nil, keyEquivalent: "")
+            r.attributedTitle = NSAttributedString(string: last, attributes: [
+                .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor])
+            r.isEnabled = false
+            menu.addItem(r)
+        }
 
         menu.addItem(.separator())
 
@@ -84,6 +115,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         prefsMenu.addItem(login)
+        let atLogin = NSMenuItem(title: "Restore at Login", action: #selector(toggleRestoreAtLogin), keyEquivalent: "")
+        atLogin.target = self
+        atLogin.state = UserDefaults.standard.bool(forKey: kRestoreAtLogin) ? .on : .off
+        atLogin.toolTip = "When you log in, reopen the saved apps and put their windows back. Needs Open at Login."
+        prefsMenu.addItem(atLogin)
         let prefsItem = NSMenuItem(title: "Preferences", action: nil, keyEquivalent: "")
         prefsItem.submenu = prefsMenu
         menu.addItem(prefsItem)
@@ -117,6 +153,50 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.store.save(windows, displays: displays)
                 self.flash("✓ \(windows.count)")
             }
+        }
+    }
+
+    // MARK: - Restore
+
+    @objc func restoreNow() {
+        guard WindowManager.isTrusted else { return askForAccess() }
+        restoreLayout(reason: nil, passes: [0, 5, 15])
+    }
+
+    /// Opens saved apps that aren't running, then places windows. Runs a few
+    /// passes because apps take a while to open their windows; windows that
+    /// are already in place are left alone.
+    func restoreLayout(reason: String?, passes: [Double]) {
+        guard WindowManager.isTrusted, !restoring,
+              let layout = store.layouts[Displays.configKey(Displays.current())] else {
+            if reason == nil { lastRestore = "No saved layout for this display setup" }
+            return
+        }
+        restoring = true
+        let launched = WindowManager.launchMissingApps(layout)
+        for (i, delay) in passes.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                self.axQueue.async {
+                    var result = WindowManager.restore(layout)
+                    result.launched = launched
+                    DispatchQueue.main.async {
+                        let last = i == passes.count - 1
+                        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+                        self.lastRestore = "Restored\(reason.map { " \($0)" } ?? "") \(time): \(result.summary)"
+                        if result.moved > 0 { self.flash("↺ \(result.moved)") }
+                        if last { self.restoring = false }
+                    }
+                }
+            }
+        }
+    }
+
+    @objc func toggleRestoreAtLogin() {
+        let d = UserDefaults.standard
+        let on = !d.bool(forKey: kRestoreAtLogin)
+        d.set(on, forKey: kRestoreAtLogin)
+        if on && SMAppService.mainApp.status != .enabled {
+            try? SMAppService.mainApp.register()   // it can only restore at login if it opens at login
         }
     }
 
@@ -206,9 +286,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let link = link, let url = URL(string: link) { attrs[.link] = url }
             credits.append(NSAttributedString(string: text, attributes: attrs))
         }
-        add("Saves where your windows are on every Space (Desktop), for the displays connected right now.\n\n", font: body)
+        add("Saves where your windows are on every Space (Desktop), and puts them back: on demand, or when you log in (reopening the saved apps).\n\n", font: body)
         add("Permissions\n", font: bold)
-        add("Accessibility, to read other apps' windows. Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
+        add("Accessibility, to read and move other apps' windows. Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
         add("Privacy\n", font: bold)
         add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)
@@ -296,7 +376,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Briefly shows the result next to the icon.
     func flash(_ text: String) {
         statusItem.button?.title = " " + text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             self?.statusItem.button?.title = ""
         }
     }
