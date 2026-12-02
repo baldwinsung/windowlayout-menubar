@@ -14,9 +14,11 @@ struct LiveWindow {
     let frame: CGRect
 }
 
-/// Reads other apps' windows through the Accessibility API
-/// (System Settings → Privacy & Security → Accessibility). Sees the current
-/// Space only; skips full-screen and minimized windows.
+/// Reads other apps' windows. The Accessibility API (System Settings →
+/// Privacy & Security → Accessibility) only sees the current Space, so
+/// saving uses macOS's window list, which covers every Space, and the
+/// Accessibility API only to fill in titles and drop minimized windows and
+/// dialogs it can see.
 enum WindowManager {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
@@ -69,6 +71,61 @@ enum WindowManager {
 
     static func capture(_ apps: [NSRunningApplication]) -> [StoredWindow] {
         apps.flatMap { windows(of: $0).map(snapshot) }
+    }
+
+    // MARK: All Spaces
+
+    /// Every standard window of every regular app, on every Space.
+    /// Window titles off the current Space need Screen Recording permission;
+    /// without it those windows are saved with an empty title.
+    static func captureAllSpaces() -> [StoredWindow] {
+        guard Spaces.isAvailable else { return capture(runningApps()) }   // fallback: current Space only
+
+        let apps = runningApps()
+        let byPID = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
+
+        // What Accessibility can tell us about windows on the current Space, by window ID.
+        struct AXInfo { let title: String; let keep: Bool }
+        var axInfo: [CGWindowID: AXInfo] = [:]
+        for app in apps {
+            let axApp = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(axApp, 1.0)
+            for w in attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+                guard let id = Spaces.windowID(of: w) else { continue }
+                let standard = (attribute(w, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole
+                let minimized = (attribute(w, kAXMinimizedAttribute) as? Bool) == true
+                axInfo[id] = AXInfo(title: (attribute(w, kAXTitleAttribute) as? String) ?? "", keep: standard && !minimized)
+            }
+        }
+
+        let spaces = Spaces.all()
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        var out: [StoredWindow] = []
+        var perApp: [pid_t: Int] = [:]
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,          // normal windows, not menus/overlays
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  let app = byPID[pid],
+                  let id = (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: bounds),
+                  r.width >= 50, r.height >= 50,
+                  ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0 else { continue }
+            if let ax = axInfo[id], !ax.keep { continue }                            // dialog, panel or minimized
+            // Not on any Space = hidden helper window or background tab: skip.
+            guard let spaceID = Spaces.spaceIDs(for: id).first, let space = spaces[spaceID] else { continue }
+
+            let cgTitle = w[kCGWindowName as String] as? String
+            let title = (cgTitle?.isEmpty == false ? cgTitle : nil) ?? axInfo[id]?.title ?? ""
+            let index = perApp[pid, default: 0]
+            perApp[pid] = index + 1
+            out.append(StoredWindow(bundleID: app.bundleIdentifier ?? "", appName: app.localizedName ?? "?",
+                                    title: title, index: index,
+                                    x: r.origin.x, y: r.origin.y, width: r.width, height: r.height,
+                                    space: space.number, spaceID: space.id, fullScreen: space.fullScreen,
+                                    windowID: id))
+        }
+        return out
     }
 
     // MARK: Helpers

@@ -53,7 +53,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let layout = store.layouts[Displays.configKey(displays)] {
             let f = RelativeDateTimeFormatter()
             f.unitsStyle = .full
-            status = "\(layout.windows.count) windows saved \(f.localizedString(for: layout.updated, relativeTo: Date()))"
+            let desktops = Set(layout.windows.compactMap(\.spaceID)).count
+            let on = desktops > 1 ? " on \(desktops) desktops" : ""
+            status = "\(layout.windows.count) windows\(on) saved \(f.localizedString(for: layout.updated, relativeTo: Date()))"
         } else {
             status = "Not saved yet for this display setup"
         }
@@ -100,7 +102,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard WindowManager.isTrusted else { return askForAccess() }
         let displays = Displays.current()
         axQueue.async {
-            let windows = WindowManager.capture(WindowManager.runningApps())
+            let windows = WindowManager.captureAllSpaces()
             DispatchQueue.main.async {
                 self.store.save(windows, displays: displays)
                 self.flash("✓ \(windows.count)")
@@ -158,9 +160,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let link = link, let url = URL(string: link) { attrs[.link] = url }
             credits.append(NSAttributedString(string: text, attributes: attrs))
         }
-        add("Saves where your windows are, for the displays connected right now.\n\n", font: body)
+        add("Saves where your windows are on every Space (Desktop), for the displays connected right now.\n\n", font: body)
         add("Permissions\n", font: bold)
-        add("Accessibility, to read other apps' window positions.\n\n", font: body)
+        add("Accessibility, to read other apps' windows. Optional: Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
         add("Privacy\n", font: bold)
         add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)

@@ -3,7 +3,8 @@
 A tiny native macOS menu bar app with one job: **Save Window Layout**.
 
 Click the icon → **Save Window Layout**. It records where every window of
-every open app is (position and size), for the displays connected right now.
+every open app is (position, size and which Desktop/Space it's on), across
+**all Spaces**, for the displays connected right now.
 The menu shows how many windows were saved and when.
 
 The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/proxy-menubar):
@@ -41,14 +42,31 @@ Releases are ad-hoc signed (no Apple Developer ID), and macOS ties the
 permission to the signature, so each upgrade needs it again. `install.sh`
 clears the stale entry so you get a clean prompt.
 
+### Window titles on other Spaces (optional)
+
+macOS only gives window titles of *other* Spaces to apps with **Screen
+Recording** permission. Without it, those windows are still saved (app,
+position, size, Desktop) with an empty title; windows on the current Space
+always get their titles. To get every title: System Settings → Privacy &
+Security → Screen Recording → turn on **MacWindowLayoutMenuBar**, then quit and
+reopen it. The app never captures the screen.
+
+### How all Spaces are read
+
+The Accessibility API only sees the current Space, so the app reads macOS's
+window list (`CGWindowListCopyWindowInfo`, every Space) and asks which Space
+each window is on through the private CoreGraphics/SkyLight calls that window
+tools such as AltTab and yabai use. They're looked up at run time: if a
+future macOS drops them, the app falls back to saving the current Space only.
+
 ## What gets saved
 
 | | |
 |---|---|
 | File | `~/Library/Application Support/MacWindowLayoutMenuBar/layouts.json` (plain JSON) |
-| Per window | app, bundle ID, window title, position, size |
+| Per window | app, bundle ID, window title, position, size, Desktop number (`space`), full-screen flag |
 | Per display setup | one layout for each combination of connected displays (resolution and arrangement included); saving again replaces it |
-| Skipped | minimized and full-screen windows, windows on other Spaces |
+| Skipped | minimized windows, dialogs and panels, hidden helper windows |
 
 No analytics or telemetry. The only network use is the update check against GitHub.
 

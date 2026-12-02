@@ -69,6 +69,14 @@ struct StoredWindow: Codable, Equatable {
     var y: Double
     var width: Double
     var height: Double
+    /// Desktop number on its display (1 = first in Mission Control); nil if unknown.
+    var space: Int? = nil
+    /// macOS's internal Space ID, for matching on restore while it lives.
+    var spaceID: Int? = nil
+    /// True when the window has a full-screen Space of its own.
+    var fullScreen: Bool? = nil
+    /// CGWindowID: stable while the app keeps the window open.
+    var windowID: UInt32? = nil
 
     var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }
