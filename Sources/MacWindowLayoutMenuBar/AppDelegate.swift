@@ -41,7 +41,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !WindowManager.isTrusted { WindowManager.requestTrust() }
         // Screen Recording only lets macOS share the titles of windows on
         // other Spaces; nothing is captured. Asked once, like Accessibility.
-        if !WindowManager.canReadAllTitles { WindowManager.requestTitleAccess() }
+        // Ask once ever; afterwards only the menu item offers it.
+        if !UserDefaults.standard.bool(forKey: "screen_recording_asked") {
+            UserDefaults.standard.set(true, forKey: "screen_recording_asked")
+            if !WindowManager.canReadAllTitles { WindowManager.requestTitleAccess() }
+        }
 
         // Restoring at login needs the app to open at login: switch that on
         // once, on first launch. The user can still turn it off in Preferences.
@@ -72,7 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restore.isEnabled = store.layouts[Displays.configKey(Displays.current())] != nil && !restoring
         menu.addItem(restore)
 
-        if !WindowManager.canReadAllTitles {
+        if WindowManager.isTrusted && !WindowManager.canReadAllTitles {
             let titles = NSMenuItem(title: "⚠️  Allow Screen Recording for Window Titles…", action: #selector(askForTitleAccess), keyEquivalent: "")
             titles.target = self
             titles.toolTip = "Without it, windows on other Spaces are saved without their titles."

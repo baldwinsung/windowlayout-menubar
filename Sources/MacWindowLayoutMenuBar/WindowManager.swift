@@ -31,10 +31,23 @@ enum WindowManager {
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    /// Screen Recording permission: macOS hides window titles of other Spaces without it.
-    static var canReadAllTitles: Bool { CGPreflightScreenCaptureAccess() }
+    /// Screen Recording permission: macOS hides window titles of other Spaces
+    /// without it. CGPreflightScreenCaptureAccess can stay false after the
+    /// grant, so also check what actually matters: whether the window list
+    /// carries another app's window title.
+    static var canReadAllTitles: Bool {
+        if CGPreflightScreenCaptureAccess() { return true }
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        return list.contains { w in
+            (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != me &&
+            (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 &&
+            !((w[kCGWindowName as String] as? String) ?? "").isEmpty
+        }
+    }
 
-    /// Shows macOS's Screen Recording prompt the first time; afterwards a no-op.
+    /// Shows macOS's Screen Recording prompt. Called once ever (see AppDelegate):
+    /// asking on every launch turned into a Quit & Reopen loop.
     static func requestTitleAccess() {
         _ = CGRequestScreenCaptureAccess()
     }
