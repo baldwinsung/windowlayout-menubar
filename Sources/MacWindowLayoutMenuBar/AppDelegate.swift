@@ -11,7 +11,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = LayoutStore.shared
     /// Accessibility calls block on the target app, so they run off the main thread.
     let axQueue = DispatchQueue(label: "MacWindowLayoutMenuBar.ax", qos: .userInitiated)
-    lazy var updateMenuItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+    /// The menu is rebuilt on every open, so keep the title, not the item
+    /// (an NSMenuItem can only be in one menu at a time).
+    var updateTitle = "Check for Updates…"
     var pendingRelease: Updater.Release?
     static let repoURL = "https://github.com/baldwinsung/windowlayout-menubar"
 
@@ -79,8 +81,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let about = NSMenuItem(title: "About MacWindowLayoutMenuBar", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         helpMenu.addItem(about)
-        updateMenuItem.target = self
-        helpMenu.addItem(updateMenuItem)
+        let update = NSMenuItem(title: updateTitle, action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        helpMenu.addItem(update)
         helpMenu.addItem(.separator())
         let github = NSMenuItem(title: "GitHub: baldwinsung", action: #selector(openGitHub), keyEquivalent: "")
         github.target = self
@@ -106,8 +109,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func askForAccess() {
-        NSApp.activate(ignoringOtherApps: true)
+        bringToFront()
         let alert = NSAlert()
+        alert.window.level = .floating
         alert.messageText = "Allow Accessibility access"
         alert.informativeText = """
             MacWindowLayoutMenuBar reads where other apps' windows are through the Accessibility API.
@@ -161,7 +165,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)
         add("\nRequires macOS 13 or later.", font: body)
-        NSApp.activate(ignoringOtherApps: true)   // menu-bar app: bring the panel to the front
+        bringToFront()   // menu-bar app: bring the panel to the front
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
@@ -174,20 +178,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func runUpdateCheck(quiet: Bool) {
-        if !quiet { updateMenuItem.title = "Checking for Updates…" }
+        if !quiet { updateTitle = "Checking for Updates…" }
         Updater.latest { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 switch result {
                 case .success(let rel) where rel.build > Updater.currentBuild:
                     self.pendingRelease = rel
-                    self.updateMenuItem.title = "⬆︎ Update to \(rel.displayVersion)…"
+                    self.updateTitle = "⬆︎ Update to \(rel.displayVersion)…"
                     if !quiet { self.offerUpdate(rel) }
                 case .success:
-                    self.updateMenuItem.title = "Check for Updates…"
+                    self.updateTitle = "Check for Updates…"
                     if !quiet { self.showAlert("You're up to date", message: "MacWindowLayoutMenuBar \(Updater.currentDisplayVersion) is the latest version.") }
                 case .failure(let err):
-                    self.updateMenuItem.title = "Check for Updates…"
+                    self.updateTitle = "Check for Updates…"
                     if !quiet { self.showAlert("Update check failed", message: err.localizedDescription) }
                 }
             }
@@ -195,8 +199,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func offerUpdate(_ rel: Updater.Release) {
-        NSApp.activate(ignoringOtherApps: true)
+        bringToFront()
         let alert = NSAlert()
+        alert.window.level = .floating
         alert.messageText = "MacWindowLayoutMenuBar \(rel.displayVersion) is available"
         alert.informativeText = "You have \(Updater.currentDisplayVersion).\n\n\(rel.notes)\n\nInstalling quits the app, replaces it in /Applications and reopens it. Saved layouts are kept. macOS will ask for Accessibility access again."
         alert.addButton(withTitle: "Install & Relaunch")
@@ -204,11 +209,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: "Later")
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            updateMenuItem.title = "Downloading \(rel.displayVersion)…"
+            updateTitle = "Downloading \(rel.displayVersion)…"
             Updater.install(rel) { [weak self] err in
                 guard let err = err else { return }
                 DispatchQueue.main.async {
-                    self?.updateMenuItem.title = "⬆︎ Update to \(rel.displayVersion)…"
+                    self?.updateTitle = "⬆︎ Update to \(rel.displayVersion)…"
                     self?.showAlert("Update failed", message: err.localizedDescription)
                 }
             }
@@ -220,14 +225,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func showAlert(_ title: String, message: String) {
-        NSApp.activate(ignoringOtherApps: true)
+        bringToFront()
         let alert = NSAlert()
+        alert.window.level = .floating
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
     }
 
     // MARK: - Helpers
+
+    /// A menu bar (accessory) app isn't active, so its alerts can open behind
+    /// other windows. macOS 14 changed activation; use the matching call.
+    func bringToFront() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 
     /// Briefly shows the result next to the icon.
     func flash(_ text: String) {
