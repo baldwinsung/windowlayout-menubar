@@ -1,5 +1,5 @@
 #!/bin/bash
-# bundle.sh — build MacWindowLayoutMenuBar.app (universal, ad-hoc signed) into dist/.
+# bundle.sh — build MacWindowLayoutMenuBar.app (ad-hoc signed; universal with full Xcode) into dist/.
 # Used by build.sh (local install) and by CI (.github/workflows/build.yml).
 #   ./bundle.sh            version from VERSION, build number = git commit count
 set -euo pipefail
@@ -11,8 +11,11 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
 
 echo "🔨 Building $APP $VERSION ($BUILD)…"
-swift build -c release --arch arm64 --arch x86_64
-BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$APP"
+# Universal needs full Xcode; with only the command line tools, build for this Mac.
+ARCHS=(--arch arm64 --arch x86_64)
+case "$(xcode-select -p 2>/dev/null)" in *CommandLineTools*) ARCHS=() ;; esac
+swift build -c release "${ARCHS[@]}"
+BIN="$(swift build -c release "${ARCHS[@]}" --show-bin-path)/$APP"
 [ -f "$BIN" ] || { echo "❌ binary not found at $BIN" >&2; exit 1; }
 
 OUT="dist/$APP.app"
