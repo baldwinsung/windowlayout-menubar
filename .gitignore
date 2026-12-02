@@ -1,0 +1,34 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode
+xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcworkspace/contents.xcworkspacedata
+DerivedData/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcscmblueprint
+*.xccheckout
+
+# Build output
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+dist/
+
+
+# Editors
+.vscode/
+*.swp
+*.swo
+
+# Claude Code
+.claude/

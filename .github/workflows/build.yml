@@ -1,0 +1,61 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: write   # gh release create (push to main only)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # build number = commit count
+
+      - name: Version
+        id: v
+        run: |
+          build=$(git rev-list --count HEAD)
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version.$build" >> "$GITHUB_OUTPUT"
+
+      - name: Shell check
+        run: bash -n bundle.sh build.sh install.sh
+
+      - name: Build app (universal, ad-hoc signed)
+        run: |
+          BUILD_NUMBER=${{ steps.v.outputs.build }} ./bundle.sh
+          app=dist/MacWindowLayoutMenuBar.app
+          codesign -dv "$app" 2>&1 | grep -E 'Identifier|Signature'
+          lipo -archs "$app/Contents/MacOS/MacWindowLayoutMenuBar"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+
+      - name: Package
+        run: |
+          cd dist
+          ditto -c -k --keepParent MacWindowLayoutMenuBar.app MacWindowLayoutMenuBar.zip
+          shasum -a 256 MacWindowLayoutMenuBar.zip > MacWindowLayoutMenuBar.zip.sha256
+          cat MacWindowLayoutMenuBar.zip.sha256
+
+      - name: Install test (install.sh on the built zip)
+        run: |
+          OPEN_AS_UID=$(id -u) bash install.sh --zip dist/MacWindowLayoutMenuBar.zip --sha256 dist/MacWindowLayoutMenuBar.zip.sha256 || true
+          test -d /Applications/MacWindowLayoutMenuBar.app
+          sleep 3
+          pgrep -x MacWindowLayoutMenuBar   # launched and still running
+          pkill -x MacWindowLayoutMenuBar || true
+
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --format='%s%n%n%b' | grep -v '^Co-Authored-By' > notes.txt
+          gh release create "${{ steps.v.outputs.tag }}" dist/MacWindowLayoutMenuBar.zip dist/MacWindowLayoutMenuBar.zip.sha256 install.sh \
+            --target "$GITHUB_SHA" --title "MacWindowLayoutMenuBar ${{ steps.v.outputs.version }} (${{ steps.v.outputs.build }})" \
+            --notes-file notes.txt
