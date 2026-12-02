@@ -14,8 +14,8 @@ echo "🔨 Building $APP $VERSION ($BUILD)…"
 # Universal needs full Xcode; with only the command line tools, build for this Mac.
 ARCHS=(--arch arm64 --arch x86_64)
 case "$(xcode-select -p 2>/dev/null)" in *CommandLineTools*) ARCHS=() ;; esac
-swift build -c release "${ARCHS[@]}"
-BIN="$(swift build -c release "${ARCHS[@]}" --show-bin-path)/$APP"
+swift build -c release ${ARCHS[@]+"${ARCHS[@]}"}
+BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/$APP"
 [ -f "$BIN" ] || { echo "❌ binary not found at $BIN" >&2; exit 1; }
 
 OUT="dist/$APP.app"
