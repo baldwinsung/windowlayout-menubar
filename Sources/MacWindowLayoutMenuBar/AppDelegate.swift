@@ -3,13 +3,17 @@
 // MIT License — see LICENSE file for details.
 
 import Cocoa
+import ServiceManagement
 
-/// One menu: Save Window Layout, when it was last saved, Quit.
+/// One menu: Save Window Layout, when it was last saved, Preferences, Help, Quit.
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     let store = LayoutStore.shared
     /// Accessibility calls block on the target app, so they run off the main thread.
     let axQueue = DispatchQueue(label: "MacWindowLayoutMenuBar.ax", qos: .userInitiated)
+    lazy var updateMenuItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+    var pendingRelease: Updater.Release?
+    static let repoURL = "https://github.com/baldwinsung/windowlayout-menubar"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -27,6 +31,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         if !WindowManager.isTrusted { WindowManager.requestTrust() }
+
+        // Quiet update check shortly after launch: only retitles the
+        // Help menu item if a newer release exists.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.runUpdateCheck(quiet: true) }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -53,6 +61,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .foregroundColor: NSColor.secondaryLabelColor])
         info.isEnabled = false
         menu.addItem(info)
+
+        menu.addItem(.separator())
+
+        // Preferences submenu
+        let prefsMenu = NSMenu()
+        let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        prefsMenu.addItem(login)
+        let prefsItem = NSMenuItem(title: "Preferences", action: nil, keyEquivalent: "")
+        prefsItem.submenu = prefsMenu
+        menu.addItem(prefsItem)
+
+        // Help submenu
+        let helpMenu = NSMenu()
+        let about = NSMenuItem(title: "About MacWindowLayoutMenuBar", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        helpMenu.addItem(about)
+        updateMenuItem.target = self
+        helpMenu.addItem(updateMenuItem)
+        helpMenu.addItem(.separator())
+        let github = NSMenuItem(title: "GitHub: baldwinsung", action: #selector(openGitHub), keyEquivalent: "")
+        github.target = self
+        helpMenu.addItem(github)
+        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        helpItem.submenu = helpMenu
+        menu.addItem(helpItem)
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -87,6 +122,112 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             WindowManager.openAccessibilitySettings()
         }
     }
+
+    // MARK: - Preferences
+
+    @objc func toggleLaunchAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            showAlert("Open at Login", message: "Could not update Login Items:\n\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Help
+
+    /// Standard macOS About panel (icon, version, build, copyright from the
+    /// bundle) plus credits.
+    @objc func showAbout() {
+        let body = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let bold = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 4
+        let credits = NSMutableAttributedString()
+        func add(_ text: String, font: NSFont, link: String? = nil) {
+            var attrs: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: para,
+                                                        .foregroundColor: NSColor.labelColor]
+            if let link = link, let url = URL(string: link) { attrs[.link] = url }
+            credits.append(NSAttributedString(string: text, attributes: attrs))
+        }
+        add("Saves where your windows are, for the displays connected right now.\n\n", font: body)
+        add("Permissions\n", font: bold)
+        add("Accessibility, to read other apps' window positions.\n\n", font: body)
+        add("Privacy\n", font: bold)
+        add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
+        add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)
+        add("\nRequires macOS 13 or later.", font: body)
+        NSApp.activate(ignoringOtherApps: true)   // menu-bar app: bring the panel to the front
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    @objc func openGitHub() {
+        if let url = URL(string: "https://github.com/baldwinsung") { NSWorkspace.shared.open(url) }
+    }
+
+    @objc func checkForUpdates() {
+        if let rel = pendingRelease { offerUpdate(rel) } else { runUpdateCheck(quiet: false) }
+    }
+
+    func runUpdateCheck(quiet: Bool) {
+        if !quiet { updateMenuItem.title = "Checking for Updates…" }
+        Updater.latest { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let rel) where rel.build > Updater.currentBuild:
+                    self.pendingRelease = rel
+                    self.updateMenuItem.title = "⬆︎ Update to \(rel.displayVersion)…"
+                    if !quiet { self.offerUpdate(rel) }
+                case .success:
+                    self.updateMenuItem.title = "Check for Updates…"
+                    if !quiet { self.showAlert("You're up to date", message: "MacWindowLayoutMenuBar \(Updater.currentDisplayVersion) is the latest version.") }
+                case .failure(let err):
+                    self.updateMenuItem.title = "Check for Updates…"
+                    if !quiet { self.showAlert("Update check failed", message: err.localizedDescription) }
+                }
+            }
+        }
+    }
+
+    func offerUpdate(_ rel: Updater.Release) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "MacWindowLayoutMenuBar \(rel.displayVersion) is available"
+        alert.informativeText = "You have \(Updater.currentDisplayVersion).\n\n\(rel.notes)\n\nInstalling quits the app, replaces it in /Applications and reopens it. Saved layouts are kept. macOS will ask for Accessibility access again."
+        alert.addButton(withTitle: "Install & Relaunch")
+        alert.addButton(withTitle: "Release Notes")
+        alert.addButton(withTitle: "Later")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            updateMenuItem.title = "Downloading \(rel.displayVersion)…"
+            Updater.install(rel) { [weak self] err in
+                guard let err = err else { return }
+                DispatchQueue.main.async {
+                    self?.updateMenuItem.title = "⬆︎ Update to \(rel.displayVersion)…"
+                    self?.showAlert("Update failed", message: err.localizedDescription)
+                }
+            }
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.open(rel.pageURL)
+        default:
+            break
+        }
+    }
+
+    func showAlert(_ title: String, message: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    // MARK: - Helpers
 
     /// Briefly shows the result next to the icon.
     func flash(_ text: String) {

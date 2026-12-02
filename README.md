@@ -6,6 +6,11 @@ Click the icon → **Save Window Layout**. It records where every window of
 every open app is (position and size), for the displays connected right now.
 The menu shows how many windows were saved and when.
 
+The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/proxy-menubar):
+**Preferences → Open at Login**, and **Help → About**, **Check for Updates…** and
+**GitHub**. Check for Updates… also runs quietly at launch and retitles the item
+**⬆︎ Update to …** when a newer release is out (public repo only).
+
 > ⚠️ **Disclaimer:** This software is provided "as is", without warranty of any kind. The author(s) are not liable for any damages or issues arising from the use of this software. Use at your own risk. See [LICENSE](LICENSE) for full details.
 
 > 🤖 **AI Disclosure:** This project was created with assistance from [Claude](https://claude.ai) by Anthropic.
@@ -45,7 +50,7 @@ clears the stale entry so you get a clean prompt.
 | Per display setup | one layout for each combination of connected displays (resolution and arrangement included); saving again replaces it |
 | Skipped | minimized and full-screen windows, windows on other Spaces |
 
-No analytics, no network use.
+No analytics or telemetry. The only network use is the update check against GitHub.
 
 ## Build
 
