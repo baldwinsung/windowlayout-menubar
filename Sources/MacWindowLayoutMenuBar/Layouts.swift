@@ -125,29 +125,11 @@ final class LayoutStore {
         }
     }
 
-    /// Adds `windows` to the layout for `displays`, first dropping the stored
-    /// windows `replacing` returns true for.
-    func store(_ windows: [StoredWindow], displays: [DisplayInfo], replacing: (StoredWindow) -> Bool) {
+    /// Saves `windows` as the layout for `displays`, replacing any earlier one.
+    func save(_ windows: [StoredWindow], displays: [DisplayInfo]) {
         let key = Displays.configKey(displays)
-        var layout = layouts[key] ?? Layout(key: key, displays: displays, updated: Date(), windows: [])
-        layout.windows.removeAll(where: replacing)
-        layout.windows += windows
-        layout.windows.sort { ($0.appName, $0.index) < ($1.appName, $1.index) }
-        layout.displays = displays
-        layout.updated = Date()
-        layouts[key] = layout
-        save()
-    }
-
-    func remove(key: String) {
-        layouts[key] = nil
-        save()
-    }
-
-    func removeApp(bundleID: String, key: String) {
-        guard var layout = layouts[key] else { return }
-        layout.windows.removeAll { $0.bundleID == bundleID }
-        layouts[key] = layout.windows.isEmpty ? nil : layout
+        let sorted = windows.sorted { ($0.appName, $0.index) < ($1.appName, $1.index) }
+        layouts[key] = Layout(key: key, displays: displays, updated: Date(), windows: sorted)
         save()
     }
 }

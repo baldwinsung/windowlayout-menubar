@@ -6,7 +6,7 @@
 #   While the repo is private, with the gh CLI logged in:
 #     gh api repos/baldwinsung/windowlayout-menubar/contents/install.sh --jq .content | base64 -D | bash
 #   A specific release:   ... | bash -s -- v1.0.12
-#   Local files (build.sh and the app's "Check for Updates…"):
+#   Local files (used by build.sh):
 #     install.sh --zip MacWindowLayoutMenuBar.zip --sha256 MacWindowLayoutMenuBar.zip.sha256
 #
 # Quits the running app, removes previous copies, verifies the zip's SHA-256,
