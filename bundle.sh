@@ -1,5 +1,7 @@
 #!/bin/bash
-# bundle.sh — build MacWindowLayoutMenuBar.app (ad-hoc signed; universal with full Xcode) into dist/.
+# bundle.sh — build MacWindowLayoutMenuBar.app (universal with full Xcode) into dist/.
+# Signed with $SIGN_IDENTITY (CI: the fixed self-signed certificate, so macOS
+# keeps the Accessibility grant across updates), else ad-hoc.
 # Used by build.sh (local install) and by CI (.github/workflows/build.yml).
 #   ./bundle.sh            version from VERSION, build number = git commit count
 set -euo pipefail
@@ -43,6 +45,6 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - --identifier "$BUNDLE_ID" "$OUT"
+codesign --force --sign "${SIGN_IDENTITY:--}" --identifier "$BUNDLE_ID" "$OUT"
 codesign --verify --strict "$OUT"
 echo "✅ $OUT"

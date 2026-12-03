@@ -294,7 +294,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.window.level = .floating
         alert.messageText = "MacWindowLayoutMenuBar \(rel.displayVersion) is available"
-        alert.informativeText = "You have \(Updater.currentDisplayVersion).\n\n\(rel.notes)\n\nInstalling quits the app, replaces it in /Applications and reopens it. Saved layouts are kept. macOS will ask for Accessibility access again."
+        alert.informativeText = "You have \(Updater.currentDisplayVersion).\n\n\(rel.notes)\n\nInstalling quits the app, replaces it in /Applications and reopens it. Saved layouts and the Accessibility permission are kept."
         alert.addButton(withTitle: "Install & Relaunch")
         alert.addButton(withTitle: "Release Notes")
         alert.addButton(withTitle: "Later")

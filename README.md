@@ -45,9 +45,13 @@ Reading other apps' window positions needs **Accessibility** access: System
 Settings → Privacy & Security → Accessibility → turn on
 **MacWindowLayoutMenuBar**. The app asks on first launch.
 
-Releases are ad-hoc signed (no Apple Developer ID), and macOS ties the
-permission to the signature, so each upgrade needs it again. `install.sh`
-clears the stale entries so you get clean prompts.
+Releases are signed with a fixed self-signed certificate (no Apple
+Developer ID). macOS ties the permission to the signature's requirement,
+which stays the same from release to release, so updates keep it.
+`install.sh` resets it only when the signer changes (once, when moving from
+the older ad-hoc-signed builds, up to 1.0 (17)), so you get a clean prompt
+instead of a switch that looks on but doesn't work. Builds you make yourself
+with `build.sh` are ad-hoc signed and ask again.
 
 ### No Screen Recording
 

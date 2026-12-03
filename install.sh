@@ -8,8 +8,9 @@
 #     install.sh --zip MacWindowLayoutMenuBar.zip --sha256 MacWindowLayoutMenuBar.zip.sha256
 #
 # Quits the running app, removes previous copies, verifies the zip's SHA-256,
-# installs to /Applications, resets the app's (now stale) Accessibility
-# permission so macOS asks again cleanly, and relaunches. Stored layouts in
+# installs to /Applications and relaunches. The Accessibility permission is
+# kept when the new build has the same signer; it's reset (so macOS asks
+# again cleanly) only when the signature's requirement changes. Stored layouts in
 # ~/Library/Application Support/MacWindowLayoutMenuBar are kept.
 # Behind a proxy, export https_proxy first (curl doesn't read the PAC file).
 set -euo pipefail
@@ -74,6 +75,17 @@ if [ "$(id -u)" -ne 0 ]; then
     done
 fi
 
+# macOS ties Accessibility to the designated requirement. Releases are signed
+# with one fixed certificate, so it normally stays the same and the grant
+# carries over. Ad-hoc builds (cdhash) and a first install get a reset.
+req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p'; }
+OLD_REQ=""; [ -d "$DEST" ] && OLD_REQ="$(req "$DEST")"
+NEW_REQ="$(req "$NEW")"
+RESET_AX=1
+if [ -n "$OLD_REQ" ] && [ "$OLD_REQ" = "$NEW_REQ" ] && ! printf '%s' "$NEW_REQ" | grep -q cdhash; then
+    RESET_AX=0
+fi
+
 echo "🧹 Removing previous versions…"
 if [ -e "$DEST" ]; then $SUDO rm -rf "$DEST"; fi
 if [ -e "$HOME/Applications/$APP.app" ]; then rm -rf "$HOME/Applications/$APP.app"; fi
@@ -87,11 +99,12 @@ if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then
     ${SUDO:-} chown -R "$OWNER_UID:admin" "$DEST" 2>/dev/null || true
 fi
 
-# Ad-hoc signatures change every build, so the old Accessibility grant no
-# longer matches. Clear it so the new build gets a fresh prompt instead of a
-# switch that looks on but doesn't work. Screen Recording is no longer used:
-# clear any old entry so it drops out of System Settings.
-tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
+# A changed signer leaves a switch that looks on but doesn't work: clear it so
+# macOS asks cleanly. Screen Recording is no longer used: clear any old entry
+# so it drops out of System Settings.
+if [ "$RESET_AX" = 1 ]; then
+    tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
+fi
 tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1 || true
 
 echo "▶️  Launching…"
@@ -104,4 +117,6 @@ fi
 version="$(defaults read "$DEST/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo '?')"
 build="$(defaults read "$DEST/Contents/Info" CFBundleVersion 2>/dev/null || echo '?')"
 echo "✅ $APP $version ($build) installed."
-echo "   When macOS asks, turn it on under System Settings → Privacy & Security → Accessibility."
+if [ "$RESET_AX" = 1 ]; then
+    echo "   When macOS asks, turn it on under System Settings → Privacy & Security → Accessibility."
+fi
