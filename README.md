@@ -23,6 +23,8 @@ The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/prox
 
 ---
 
+<img src="screenshots/windowlayout-menubar.png" width="460" alt="Mock-up of the menu: save, restore and the last save/restore status (made-up values)">
+
 ## Install / upgrade
 
 ```bash
