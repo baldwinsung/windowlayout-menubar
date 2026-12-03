@@ -14,11 +14,11 @@ struct LiveWindow {
     let frame: CGRect
 }
 
-/// Reads other apps' windows. The Accessibility API (System Settings →
-/// Privacy & Security → Accessibility) only sees the current Space, so
-/// saving uses macOS's window list, which covers every Space, and the
-/// Accessibility API only to fill in titles and drop minimized windows and
-/// dialogs it can see.
+/// Reads other apps' windows. Saving uses macOS's window list, which covers
+/// every Space, and the Accessibility API (System Settings → Privacy &
+/// Security → Accessibility) for window titles and to drop minimized windows
+/// and dialogs. Titles come from Accessibility, not the window list, so the
+/// app needs no Screen Recording permission.
 enum WindowManager {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
@@ -29,33 +29,6 @@ enum WindowManager {
     static func requestTrust() -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-    }
-
-    /// Screen Recording permission: macOS hides window titles of other Spaces
-    /// without it. CGPreflightScreenCaptureAccess can stay false after the
-    /// grant, so also check what actually matters: whether the window list
-    /// carries another app's window title.
-    static var canReadAllTitles: Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        let me = ProcessInfo.processInfo.processIdentifier
-        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
-        return list.contains { w in
-            (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != me &&
-            (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 &&
-            !((w[kCGWindowName as String] as? String) ?? "").isEmpty
-        }
-    }
-
-    /// Shows macOS's Screen Recording prompt. Called once ever (see AppDelegate):
-    /// asking on every launch turned into a Quit & Reopen loop.
-    static func requestTitleAccess() {
-        _ = CGRequestScreenCaptureAccess()
-    }
-
-    static func openScreenRecordingSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     static func openAccessibilitySettings() {
@@ -103,8 +76,9 @@ enum WindowManager {
     // MARK: All Spaces
 
     /// Every standard window of every regular app, on every Space.
-    /// Window titles off the current Space need Screen Recording permission;
-    /// without it those windows are saved with an empty title.
+    /// The window list leaves out titles unless the app has Screen Recording
+    /// permission, so titles come from Accessibility: kAXWindowsAttribute for
+    /// the current Space, and the element probe Restore uses for the others.
     static func captureAllSpaces() -> [StoredWindow] {
         guard Spaces.isAvailable else { return capture(runningApps()) }   // fallback: current Space only
 
@@ -127,6 +101,28 @@ enum WindowManager {
 
         let spaces = Spaces.all()
         guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+
+        // Windows on other Spaces: Accessibility can still reach them through
+        // the element probe. Only for apps with a window that has no title yet.
+        var candidates: [pid_t: (count: Int, untitled: Bool)] = [:]
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, byPID[pid] != nil,
+                  let id = (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: bounds), r.width >= 50, r.height >= 50,
+                  !Spaces.spaceIDs(for: id).isEmpty else { continue }
+            let untitled = axInfo[id] == nil && ((w[kCGWindowName as String] as? String) ?? "").isEmpty
+            let c = candidates[pid, default: (0, false)]
+            candidates[pid] = (c.count + 1, c.untitled || untitled)
+        }
+        for (pid, c) in candidates where c.untitled {
+            guard let app = byPID[pid] else { continue }
+            for lw in allSpacesWindows(of: app, need: c.count) {
+                guard let id = Spaces.windowID(of: lw.element), axInfo[id] == nil else { continue }
+                axInfo[id] = AXInfo(title: lw.title, keep: true)
+            }
+        }
         var out: [StoredWindow] = []
         var perApp: [pid_t: Int] = [:]
         for w in list {

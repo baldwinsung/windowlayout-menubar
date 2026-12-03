@@ -49,16 +49,12 @@ Releases are ad-hoc signed (no Apple Developer ID), and macOS ties the
 permission to the signature, so each upgrade needs it again. `install.sh`
 clears the stale entries so you get clean prompts.
 
-### Screen Recording permission (window titles)
+### No Screen Recording
 
-macOS only gives window titles of *other* Spaces to apps with **Screen
-Recording** permission, so the app asks for it on first launch too. Turn on
-**MacWindowLayoutMenuBar** under System Settings → Privacy & Security →
-Screen Recording, then reopen it (macOS applies it after a relaunch). Until
-then the menu shows **⚠️ Allow Screen Recording for Window Titles…** with a
-**Quit & Reopen** button, and windows on other Spaces are saved untitled.
-The app never captures the screen. Like Accessibility, it's needed again
-after each upgrade; `install.sh` resets both.
+Window titles on other Spaces come from the Accessibility API, so the app
+doesn't ask for Screen Recording. (Earlier builds, up to 1.0 (16), asked for
+it to read titles from macOS's window list; `install.sh` clears that old
+entry.)
 
 ### How all Spaces are read
 
@@ -67,6 +63,11 @@ window list (`CGWindowListCopyWindowInfo`, every Space) and asks which Space
 each window is on through the private CoreGraphics/SkyLight calls that window
 tools such as AltTab and yabai use. They're looked up at run time: if a
 future macOS drops them, the app falls back to saving the current Space only.
+
+The window list has no titles without Screen Recording, so titles come from
+Accessibility: the current Space's windows directly, and windows on other
+Spaces through the same element probe that restore uses (only for apps with
+an untitled window, and it stops once it has found them all).
 
 ## How restore works
 

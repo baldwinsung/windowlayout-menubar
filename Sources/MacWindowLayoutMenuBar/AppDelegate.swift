@@ -39,13 +39,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         if !WindowManager.isTrusted { WindowManager.requestTrust() }
-        // Screen Recording only lets macOS share the titles of windows on
-        // other Spaces; nothing is captured. Asked once, like Accessibility.
-        // Ask once ever; afterwards only the menu item offers it.
-        if !UserDefaults.standard.bool(forKey: "screen_recording_asked") {
-            UserDefaults.standard.set(true, forKey: "screen_recording_asked")
-            if !WindowManager.canReadAllTitles { WindowManager.requestTitleAccess() }
-        }
 
         // Restoring at login needs the app to open at login: switch that on
         // once, on first launch. The user can still turn it off in Preferences.
@@ -75,13 +68,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restore.target = self
         restore.isEnabled = store.layouts[Displays.configKey(Displays.current())] != nil && !restoring
         menu.addItem(restore)
-
-        if WindowManager.isTrusted && !WindowManager.canReadAllTitles {
-            let titles = NSMenuItem(title: "⚠️  Allow Screen Recording for Window Titles…", action: #selector(askForTitleAccess), keyEquivalent: "")
-            titles.target = self
-            titles.toolTip = "Without it, windows on other Spaces are saved without their titles."
-            menu.addItem(titles)
-        }
 
         let displays = Displays.current()
         let status: String
@@ -232,42 +218,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// macOS applies a new Screen Recording grant only after the app relaunches.
-    @objc func askForTitleAccess() {
-        bringToFront()
-        let alert = NSAlert()
-        alert.window.level = .floating
-        alert.messageText = "Allow Screen Recording for window titles"
-        alert.informativeText = """
-            macOS only shares the titles of windows on other Spaces with apps that have Screen Recording \
-            permission. MacWindowLayoutMenuBar never captures your screen; without it, those windows are \
-            still saved, just untitled.
-
-            Turn on MacWindowLayoutMenuBar in System Settings → Privacy & Security → Screen Recording, \
-            then choose Quit & Reopen.
-            """
-        alert.addButton(withTitle: "Open Settings")
-        alert.addButton(withTitle: "Quit & Reopen")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            WindowManager.requestTitleAccess()
-            WindowManager.openScreenRecordingSettings()
-        case .alertSecondButtonReturn:
-            relaunch()
-        default:
-            break
-        }
-    }
-
-    func relaunch() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 1 && open \"$0\"", Bundle.main.bundlePath]
-        try? task.run()   // detached: survives terminate
-        NSApp.terminate(nil)
-    }
-
     // MARK: - Preferences
 
     @objc func toggleLaunchAtLogin() {
@@ -301,7 +251,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add("Saves where your windows are on every Space (Desktop), and puts them back: on demand, or when you log in (reopening the saved apps).\n\n", font: body)
         add("Permissions\n", font: bold)
-        add("Accessibility, to read and move other apps' windows. Screen Recording, only so macOS shares the titles of windows on other Spaces (the screen is never captured).\n\n", font: body)
+        add("Accessibility, to read and move other apps' windows, titles included. No Screen Recording needed.\n\n", font: body)
         add("Privacy\n", font: bold)
         add("No analytics or telemetry. Layouts (app names, window titles, positions) are kept only in ~/Library/Application Support/MacWindowLayoutMenuBar. The only network use is the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)

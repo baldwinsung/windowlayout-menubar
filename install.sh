@@ -87,10 +87,10 @@ if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; then
     ${SUDO:-} chown -R "$OWNER_UID:admin" "$DEST" 2>/dev/null || true
 fi
 
-# Ad-hoc signatures change every build, so old Accessibility and Screen
-# Recording grants no
+# Ad-hoc signatures change every build, so the old Accessibility grant no
 # longer matches. Clear it so the new build gets a fresh prompt instead of a
-# switch that looks on but doesn't work.
+# switch that looks on but doesn't work. Screen Recording is no longer used:
+# clear any old entry so it drops out of System Settings.
 tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
 tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1 || true
 
@@ -104,5 +104,4 @@ fi
 version="$(defaults read "$DEST/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo '?')"
 build="$(defaults read "$DEST/Contents/Info" CFBundleVersion 2>/dev/null || echo '?')"
 echo "✅ $APP $version ($build) installed."
-echo "   When macOS asks, turn it on under System Settings → Privacy & Security → Accessibility"
-echo "   and → Screen Recording (for window titles on other Spaces), then reopen the app."
+echo "   When macOS asks, turn it on under System Settings → Privacy & Security → Accessibility."
