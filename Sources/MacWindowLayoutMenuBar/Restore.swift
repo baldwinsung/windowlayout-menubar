@@ -24,25 +24,69 @@ struct RestoreResult {
     }
 }
 
-/// Apps a restore run has already opened new windows for (touched only on the AX queue).
-final class OpenedApps { var bundleIDs = Set<String>() }
+/// The state of one restore, kept across its passes. Touched only on the AX queue.
+final class RestoreRun {
+    let savedByApp: [String: [StoredWindow]]
+    /// Passes in a row an app's windows must be found in place before it is
+    /// left alone: 1 for a manual restore; more at login, where apps may still
+    /// move their own windows right after opening.
+    let settlePasses: Int
+    var launchable = Set<String>()   // saved apps that are installed
+    var launched = 0
+    var opened = 0
+    var openedFor = Set<String>()    // apps already given new windows
+    var matched: [String: [(StoredWindow, AXUIElement)]] = [:]
+    var refusedFor: [String: Int] = [:]   // matched windows the app wouldn't let us move
+    var movedWindows = Set<String>()      // "bundleID#index" of saved windows moved during this run
+    var streak: [String: Int] = [:]
+    var settled = Set<String>()
+    var results: [String: RestoreResult] = [:]
+
+    init(_ layout: Layout, settlePasses: Int) {
+        savedByApp = Dictionary(grouping: layout.windows, by: \.bundleID)
+        self.settlePasses = settlePasses
+    }
+
+    var finished: Bool { settled.count == savedByApp.count }
+
+    func noteSettled(_ bundleID: String, inPlace: Bool) {
+        streak[bundleID] = inPlace ? streak[bundleID, default: 0] + 1 : 0
+        if streak[bundleID, default: 0] >= settlePasses { settled.insert(bundleID) }
+    }
+
+    var total: RestoreResult {
+        var t = RestoreResult()
+        for r in results.values {
+            t.alreadyPlaced += r.alreadyPlaced; t.notFound += r.notFound; t.refused += r.refused
+        }
+        t.moved = movedWindows.count
+        t.launched = launched
+        t.opened = opened
+        return t
+    }
+}
+
+private extension StoredWindow {
+    var key: String { "\(bundleID)#\(index)" }
+}
 
 extension WindowManager {
 
     // MARK: Opening saved apps
 
-    /// Opens saved apps that aren't running, in the background. Returns how many.
-    static func launchMissingApps(_ layout: Layout) -> Int {
+    /// Opens saved apps that aren't running, in the background. Records which
+    /// saved apps are installed (worth waiting for) and how many it opened.
+    static func launchMissingApps(_ run: RestoreRun) {
         let running = Set(runningApps().compactMap(\.bundleIdentifier))
-        var launched = 0
-        for bundleID in Set(layout.windows.map(\.bundleID)) where !running.contains(bundleID) {
+        for bundleID in run.savedByApp.keys {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { continue }
+            run.launchable.insert(bundleID)
+            guard !running.contains(bundleID) else { continue }
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             NSWorkspace.shared.openApplication(at: url, configuration: config)
-            launched += 1
+            run.launched += 1
         }
-        return launched
     }
 
     // MARK: Windows on every Space
@@ -53,76 +97,105 @@ extension WindowManager {
         return unsafeBitCast(p, to: CreateWithRemoteTokenFn.self)
     }()
 
-    /// Accessibility elements for an app's standard windows on *every* Space.
-    /// kAXWindowsAttribute only lists the current Space, so this also probes
-    /// the app's element IDs directly (the technique AltTab uses), then drops
-    /// minimized windows and duplicates.
-    static func allSpacesWindows(of app: NSRunningApplication) -> [LiveWindow] {
-        var elements: [AXUIElement] = []
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(axApp, 1.0)
-        elements += attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []
-
-        if let create = createWithRemoteToken {
-            var token = Data(count: 20)
-            var pid = app.processIdentifier
-            var zero: Int32 = 0
-            var magic: Int32 = 0x636f_636f   // 'coco'
-            token.replaceSubrange(0..<4, with: Data(bytes: &pid, count: 4))
-            token.replaceSubrange(4..<8, with: Data(bytes: &zero, count: 4))
-            token.replaceSubrange(8..<12, with: Data(bytes: &magic, count: 4))
-            for elementID: UInt64 in 0..<1000 {
-                var id = elementID
-                token.replaceSubrange(12..<20, with: Data(bytes: &id, count: 8))
-                if let el = create(token as CFData)?.takeRetainedValue(),
-                   (attribute(el, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole {
-                    elements.append(el)
-                }
-            }
-        }
-
+    /// Accessibility elements for an app's standard windows, current Space
+    /// first. kAXWindowsAttribute only lists the current Space, so when that
+    /// gives fewer than `need` windows this also probes the app's element IDs
+    /// directly (the technique AltTab uses). The probe is the slow part, so it
+    /// runs only when windows are missing, stops as soon as it has `need`, uses
+    /// a short timeout per element, and gives up on an app that stops answering
+    /// (still launching or busy; the next pass tries again).
+    static func allSpacesWindows(of app: NSRunningApplication, need: Int) -> [LiveWindow] {
         var seen = Set<CGWindowID>()
         var out: [LiveWindow] = []
-        for w in elements {
+        func add(_ w: AXUIElement) {
             guard (attribute(w, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
                   (attribute(w, kAXMinimizedAttribute) as? Bool) != true,
-                  let f = frame(of: w) else { continue }
+                  let f = frame(of: w) else { return }
             if let id = Spaces.windowID(of: w) {
-                guard seen.insert(id).inserted else { continue }
+                guard seen.insert(id).inserted else { return }
             }
             out.append(LiveWindow(element: w, app: app, title: (attribute(w, kAXTitleAttribute) as? String) ?? "",
                                   index: out.count, frame: f))
+        }
+
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 0.5)
+        (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach(add)
+        guard out.count < need, let create = createWithRemoteToken else { return out }
+
+        var token = Data(count: 20)
+        var pid = app.processIdentifier
+        var zero: Int32 = 0
+        var magic: Int32 = 0x636f_636f   // 'coco'
+        token.replaceSubrange(0..<4, with: Data(bytes: &pid, count: 4))
+        token.replaceSubrange(4..<8, with: Data(bytes: &zero, count: 4))
+        token.replaceSubrange(8..<12, with: Data(bytes: &magic, count: 4))
+        for elementID: UInt64 in 0..<1000 {
+            if out.count >= need { break }
+            var id = elementID
+            token.replaceSubrange(12..<20, with: Data(bytes: &id, count: 8))
+            guard let el = create(token as CFData)?.takeRetainedValue() else { continue }
+            AXUIElementSetMessagingTimeout(el, 0.1)
+            var subrole: AnyObject?
+            let err = AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &subrole)
+            if err == .cannotComplete { break }   // app not answering: try again next pass
+            if err == .success, (subrole as? String) == kAXStandardWindowSubrole { add(el) }
         }
         return out
     }
 
     // MARK: Restoring
 
-    /// Puts open windows back where `layout` has them. Each saved window is
-    /// matched to an open window of the same app: by exact title first, then
-    /// by closest size (window order changes with focus; size rarely does).
-    /// Windows keep the Desktop they're on: macOS doesn't let other apps move
-    /// windows between Spaces.
+    /// One pass of a restore run: puts open windows back where the layout has
+    /// them. Each saved window is matched to an open window of the same app:
+    /// by exact title first, then by closest size (window order changes with
+    /// focus; size rarely does). Windows keep the Desktop they're on: macOS
+    /// doesn't let other apps move windows between Spaces.
     ///
-    /// `openFor`, when given, lets this pass open new windows (via the app's
-    /// own "New … Window" menu item) for apps that have fewer windows than
-    /// saved, e.g. two Terminal windows saved but only one reopened. Each app
-    /// gets that at most once per restore (the set records it); a later pass
-    /// places the new windows.
-    static func restore(_ layout: Layout, openFor: OpenedApps? = nil) -> RestoreResult {
-        var result = RestoreResult()
+    /// Apps are skipped once settled: every saved window matched and found
+    /// already in place `run.settlePasses` passes in a row. Matched windows are
+    /// remembered, so re-checking them is cheap (no window search). Apps still
+    /// launching are left for a later pass instead of being waited on.
+    ///
+    /// With `canOpen`, an app with fewer windows than saved (two Terminal
+    /// windows saved, one reopened) gets the rest via its own "New … Window"
+    /// menu item, once per run; a later pass places them.
+    static func restorePass(_ run: RestoreRun, canOpen: Bool) {
         let running = runningApps()
-        for (bundleID, saved) in Dictionary(grouping: layout.windows, by: \.bundleID) {
+        for (bundleID, saved) in run.savedByApp where !run.settled.contains(bundleID) {
+            var r = RestoreResult()
+            defer { run.results[bundleID] = r }
             guard let app = running.first(where: { $0.bundleIdentifier == bundleID }) else {
-                result.notFound += saved.count
+                r.notFound = saved.count
+                if !run.launchable.contains(bundleID) { run.settled.insert(bundleID) }   // not installed: nothing to wait for
                 continue
             }
-            var live = allSpacesWindows(of: app)
-            if let done = openFor, !live.isEmpty, live.count < saved.count, app.isFinishedLaunching,
-               !done.bundleIDs.contains(bundleID) {
-                done.bundleIDs.insert(bundleID)
-                result.opened += openNewWindows(app, count: saved.count - live.count)
-                continue   // placed on the next pass, once they exist
+            guard app.isFinishedLaunching else { r.notFound = saved.count; continue }
+
+            // Cheap re-check of windows matched on an earlier pass.
+            if let pairs = run.matched[bundleID] {
+                var lost = false
+                for (s, w) in pairs {
+                    guard let f = frame(of: w) else { lost = true; break }   // window closed: match again
+                    if isClose(f, s.frame) { if !run.movedWindows.contains(s.key) { r.alreadyPlaced += 1 } }
+                    else if setFrame(w, s.frame) { r.moved += 1; run.movedWindows.insert(s.key) }
+                    else { r.refused += 1 }
+                }
+                if !lost {
+                    r.refused += run.refusedFor[bundleID, default: 0]
+                    run.noteSettled(bundleID, inPlace: r.moved == 0)
+                    continue
+                }
+                run.matched[bundleID] = nil
+                r = RestoreResult()
+            }
+
+            var live = allSpacesWindows(of: app, need: saved.count)
+            if canOpen, !live.isEmpty, live.count < saved.count, !run.openedFor.contains(bundleID) {
+                run.openedFor.insert(bundleID)
+                run.opened += openNewWindows(app, count: saved.count - live.count)
+                r.notFound = saved.count
+                continue   // placed on a later pass, once they exist
             }
             var pairs: [(StoredWindow, LiveWindow)] = []
             var unmatched: [StoredWindow] = []
@@ -143,19 +216,27 @@ extension WindowManager {
                 }
                 pairs.append((unmatched.remove(at: best.s), live.remove(at: best.l)))
             }
-            result.notFound += unmatched.count
+            r.notFound = unmatched.count
 
+            var kept: [(StoredWindow, AXUIElement)] = []
             for (s, w) in pairs {
                 if isClose(w.frame, s.frame) {
-                    result.alreadyPlaced += 1
+                    if !run.movedWindows.contains(s.key) { r.alreadyPlaced += 1 }
+                    kept.append((s, w.element))
                 } else if setFrame(w.element, s.frame) {
-                    result.moved += 1
+                    r.moved += 1
+                    run.movedWindows.insert(s.key)
+                    kept.append((s, w.element))
                 } else {
-                    result.refused += 1
+                    r.refused += 1   // the app won't take it; not retried
                 }
             }
+            if unmatched.isEmpty {
+                run.matched[bundleID] = kept
+                run.refusedFor[bundleID] = r.refused
+                run.noteSettled(bundleID, inPlace: r.moved == 0)
+            }
         }
-        return result
     }
 
     /// Opens `count` new windows in `app` by pressing its ⌘N menu item, but
@@ -170,7 +251,7 @@ extension WindowManager {
         var opened = 0
         for _ in 0..<count where AXUIElementPerformAction(item, kAXPressAction as CFString) == .success {
             opened += 1
-            usleep(300_000)
+            usleep(100_000)
         }
         return opened
     }
