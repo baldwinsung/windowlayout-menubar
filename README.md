@@ -131,12 +131,16 @@ No analytics or telemetry. The only network use is the update check against GitH
 ## Build
 
 ```bash
-./bundle.sh     # → dist/MacWindowLayoutMenuBar.app (universal, ad-hoc signed)
+./bundle.sh     # → dist/MacWindowLayoutMenuBar.app (universal; ad-hoc signed unless SIGN_IDENTITY is set)
 ./build.sh      # bundle + install to /Applications + launch
 ```
 
 CI (`.github/workflows/build.yml`, macos-latest) builds, test-installs and
-publishes release `v<VERSION>.<commit count>` on every push to `main`.
+publishes release `v<VERSION>.<commit count>` on every push to `main`. It
+signs with a fixed self-signed certificate from the Actions secrets
+`MACAPPS_SIGNING_P12` and `MACAPPS_SIGNING_P12_PASSWORD` (falls back to
+ad-hoc without them, e.g. on forks), so macOS keeps the Accessibility
+permission across updates.
 
 ## License
 
