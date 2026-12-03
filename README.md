@@ -74,17 +74,34 @@ future macOS drops them, the app falls back to saving the current Space only.
 flowchart LR
   L[Log in] --> O[App opens at login]
   O --> A[Open saved apps<br/>that aren't running]
-  A --> P[Pass at 10 s, 30 s, 60 s:<br/>match windows by title,<br/>then by size]
+  A --> P[Pass every 2 s<br/>1 s for a manual restore:<br/>match windows by title,<br/>then by size]
   P --> M[Move + resize via<br/>Accessibility]
+  M --> D{Every app's windows<br/>in place?}
+  D -- no, before the deadline --> P
+  D -- yes, or deadline --> E[Done]
 ```
 
-- Several passes, because apps take a while to reopen their windows. Windows
-  already in place are left alone, and the menu shows the last result, such as
-  "Restored at login 9:02 AM: 8 moved, 2 in place".
+| | Manual restore | Restore at login |
+|---|---|---|
+| Pass every | 1 s | 2 s |
+| Stops at the latest | 20 s | 90 s |
+| An app is done after its windows are in place for | 1 pass | 2 passes in a row |
+
+- Restore checks again every second or two, and stops as soon as every saved
+  window is in place, instead of waiting out fixed passes. If everything is
+  already where it belongs, a manual restore finishes in about a second.
+- Once an app's windows are in place it is left alone. Windows matched on an
+  earlier pass are re-checked directly, without searching the app again.
+- Apps that are still opening are skipped until they're ready, so a slow app
+  doesn't hold up the others.
+- Windows on other Desktops are only searched for while an app still has
+  windows missing, and that search stops as soon as it finds them all.
+- Windows already in place are left alone, and the menu shows the running
+  result, such as "Restored at login 9:02 AM: 8 moved, 2 in place".
 - Windows on every Desktop are moved, not just the current one.
 - If an app reopens fewer windows than were saved (two Terminal windows saved,
   one reopened), restore opens the rest with the app's own ⌘N *New … Window*
-  menu item, once per restore, and places them on the next pass. Apps whose ⌘N
+  menu item, once per restore, and places them on a later pass. Apps whose ⌘N
   makes a document rather than a window (TextEdit) are left alone. New windows
   open on the current Desktop.
 - **Limit:** macOS doesn't let one app move another app's window to a

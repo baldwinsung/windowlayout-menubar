@@ -56,7 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? SMAppService.mainApp.register()
         }
         if d.bool(forKey: kRestoreAtLogin) && WindowManager.launchedAtLogin() {
-            restoreLayout(reason: "at login", passes: [10, 30, 60])
+            restoreLayout(reason: "at login", interval: 2, deadline: 90, settlePasses: 2)
         }
 
         // Quiet update check shortly after launch: only retitles the
@@ -164,37 +164,44 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func restoreNow() {
         guard WindowManager.isTrusted else { return askForAccess() }
-        restoreLayout(reason: nil, passes: [0, 5, 15])
+        restoreLayout(reason: nil, interval: 1, deadline: 20, settlePasses: 1)
     }
 
-    /// Opens saved apps that aren't running, then places windows. Runs a few
-    /// passes because apps take a while to open their windows; windows that
-    /// are already in place are left alone.
-    func restoreLayout(reason: String?, passes: [Double]) {
+    /// Opens saved apps that aren't running, then places windows in passes
+    /// every `interval` seconds until every app's windows are in place or
+    /// `deadline` seconds have gone by (apps take a while to open their
+    /// windows). The menu shows the running total after each pass.
+    func restoreLayout(reason: String?, interval: Double, deadline: Double, settlePasses: Int) {
         guard WindowManager.isTrusted, !restoring,
               let layout = store.layouts[Displays.configKey(Displays.current())] else {
             if reason == nil { lastRestore = "No saved layout for this display setup" }
             return
         }
         restoring = true
-        let launched = WindowManager.launchMissingApps(layout)
-        let opened = OpenedApps()
-        for (i, delay) in passes.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                self.axQueue.async {
-                    // Every pass but the last may open missing windows, so the last one can place them.
-                    var result = WindowManager.restore(layout, openFor: i < passes.count - 1 ? opened : nil)
-                    result.launched = launched
-                    DispatchQueue.main.async {
-                        let last = i == passes.count - 1
-                        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
-                        self.lastRestore = "Restored\(reason.map { " \($0)" } ?? "") \(time): \(result.summary)"
+        let run = RestoreRun(layout, settlePasses: settlePasses)
+        WindowManager.launchMissingApps(run)
+        let start = Date()
+
+        func pass() {
+            axQueue.async {
+                let elapsed = Date().timeIntervalSince(start)
+                // Leave time after opening new windows for a pass to place them.
+                WindowManager.restorePass(run, canOpen: elapsed < deadline - 3 * interval)
+                let result = run.total
+                let done = run.finished || elapsed + interval > deadline
+                DispatchQueue.main.async {
+                    let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+                    self.lastRestore = "Restored\(reason.map { " \($0)" } ?? "") \(time): \(result.summary)"
+                    if done {
+                        self.restoring = false
                         if result.moved > 0 { self.flash("↺ \(result.moved)") }
-                        if last { self.restoring = false }
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { pass() }
                     }
                 }
             }
         }
+        pass()
     }
 
     @objc func toggleRestoreAtLogin() {
