@@ -11,6 +11,9 @@ when you log in.**
 - **Restore at Login** (Preferences, on by default) does that automatically
   each time you log in. It needs **Open at Login**, which the app turns on at
   first launch.
+- **Restore When Displays Change** (Preferences, on by default) puts your
+  windows back when you dock, undock, or open or close the lid, using the
+  layout saved for the new display setup. See [Display setups](#display-setups).
 
 The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/proxy-menubar):
 **Preferences → Open at Login**, and **Help → About**, **Check for Updates…** and
@@ -116,6 +119,39 @@ flowchart LR
   logging back in* helps).
 - A manual launch or an update relaunch doesn't restore on its own: only a
   launch within 3 minutes of logging in does.
+
+## Display setups
+
+Each combination of connected displays has its own saved layout. For example,
+a MacBook might have three:
+
+| Setup | Displays | How to save it |
+|---|---|---|
+| Docked, lid closed | 3 external | arrange windows, **Save Window Layout** |
+| Docked, lid open | built-in + 3 external | arrange windows, **Save Window Layout** |
+| On the go | built-in only | arrange windows, **Save Window Layout** |
+
+Saving in one setup never touches the others. Restore, at login or by hand,
+always uses the layout for the displays connected right now.
+
+With **Restore When Displays Change** on, the app watches for display changes:
+
+```mermaid
+flowchart LR
+  C[Display connected,<br/>disconnected or lid<br/>opened/closed] --> W[Wait until displays<br/>are quiet for 5 s]
+  W --> S{Different set<br/>of displays?}
+  S -- no --> X[Nothing]
+  S -- yes --> L{Layout saved<br/>for this setup?}
+  L -- no --> N[Menu: not saved yet<br/>for this one]
+  L -- yes --> R[Move open windows<br/>into place]
+```
+
+- It only moves windows that are already open. Unlike restore at login, it
+  doesn't open apps you've quit or make new windows.
+- It waits until macOS has finished rearranging the displays, because opening
+  the lid or docking sends several changes in a row.
+- A change of resolution or arrangement (System Settings → Displays) counts
+  as a new setup, so it needs its own save.
 
 ## What gets saved
 

@@ -22,6 +22,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     let kRestoreAtLogin = "restore_at_login"
     let kLoginItemSetUp = "login_item_set_up"
+    let kRestoreOnDisplayChange = "restore_on_display_change"
+
+    /// The display setup last seen, so a screen notification that doesn't
+    /// change the set of displays (Dock, menu bar, wake) restores nothing.
+    var lastDisplayKey = ""
+    var displayChangeWork: DispatchWorkItem?
+    /// Seconds to wait after the last display notification: opening the lid
+    /// or docking sends several while macOS rearranges the displays.
+    let displaySettleDelay = 5.0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -43,7 +52,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Restoring at login needs the app to open at login: switch that on
         // once, on first launch. The user can still turn it off in Preferences.
         let d = UserDefaults.standard
-        d.register(defaults: [kRestoreAtLogin: true])
+        d.register(defaults: [kRestoreAtLogin: true, kRestoreOnDisplayChange: true])
         if !d.bool(forKey: kLoginItemSetUp) {
             d.set(true, forKey: kLoginItemSetUp)
             try? SMAppService.mainApp.register()
@@ -51,6 +60,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if d.bool(forKey: kRestoreAtLogin) && WindowManager.launchedAtLogin() {
             restoreLayout(reason: "at login", interval: 2, deadline: 90, settlePasses: 2)
         }
+
+        lastDisplayKey = Displays.configKey(Displays.current())
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
         // Quiet update check shortly after launch: only retitles the
         // Help menu item if a newer release exists.
@@ -110,6 +123,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         atLogin.state = UserDefaults.standard.bool(forKey: kRestoreAtLogin) ? .on : .off
         atLogin.toolTip = "When you log in, reopen the saved apps and put their windows back. Needs Open at Login."
         prefsMenu.addItem(atLogin)
+        let onDisplays = NSMenuItem(title: "Restore When Displays Change", action: #selector(toggleRestoreOnDisplayChange), keyEquivalent: "")
+        onDisplays.target = self
+        onDisplays.state = UserDefaults.standard.bool(forKey: kRestoreOnDisplayChange) ? .on : .off
+        onDisplays.toolTip = "When you connect or disconnect a display, or open or close the lid, put open windows back where they were saved for the new display setup. Doesn't open apps."
+        prefsMenu.addItem(onDisplays)
         let prefsItem = NSMenuItem(title: "Preferences", action: nil, keyEquivalent: "")
         prefsItem.submenu = prefsMenu
         menu.addItem(prefsItem)
@@ -157,7 +175,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// every `interval` seconds until every app's windows are in place or
     /// `deadline` seconds have gone by (apps take a while to open their
     /// windows). The menu shows the running total after each pass.
-    func restoreLayout(reason: String?, interval: Double, deadline: Double, settlePasses: Int) {
+    /// With `moveOnly`, only windows already open are moved: no apps are
+    /// opened and no new windows are made (used after a display change).
+    func restoreLayout(reason: String?, interval: Double, deadline: Double, settlePasses: Int, moveOnly: Bool = false) {
         guard WindowManager.isTrusted, !restoring,
               let layout = store.layouts[Displays.configKey(Displays.current())] else {
             if reason == nil { lastRestore = "No saved layout for this display setup" }
@@ -165,14 +185,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         restoring = true
         let run = RestoreRun(layout, settlePasses: settlePasses)
-        WindowManager.launchMissingApps(run)
+        if !moveOnly { WindowManager.launchMissingApps(run) }
         let start = Date()
 
         func pass() {
             axQueue.async {
                 let elapsed = Date().timeIntervalSince(start)
                 // Leave time after opening new windows for a pass to place them.
-                WindowManager.restorePass(run, canOpen: elapsed < deadline - 3 * interval)
+                WindowManager.restorePass(run, canOpen: !moveOnly && elapsed < deadline - 3 * interval)
                 let result = run.total
                 let done = run.finished || elapsed + interval > deadline
                 DispatchQueue.main.async {
@@ -188,6 +208,36 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         pass()
+    }
+
+    // MARK: - Display changes
+
+    /// macOS sends this for every screen change, several times while a lid
+    /// opens or a dock connects. Wait until it has been quiet for a few
+    /// seconds, then restore if the set of displays is different.
+    @objc func screensChanged() {
+        displayChangeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.displaysSettled() }
+        displayChangeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + displaySettleDelay, execute: work)
+    }
+
+    func displaysSettled() {
+        let key = Displays.configKey(Displays.current())
+        guard key != lastDisplayKey, !key.isEmpty else { return }
+        guard !restoring else { return screensChanged() }   // try again once the current restore ends
+        lastDisplayKey = key
+        guard UserDefaults.standard.bool(forKey: kRestoreOnDisplayChange), WindowManager.isTrusted else { return }
+        if store.layouts[key] == nil {
+            lastRestore = "Display setup changed: not saved yet for this one"
+            return
+        }
+        restoreLayout(reason: "after display change", interval: 1, deadline: 20, settlePasses: 2, moveOnly: true)
+    }
+
+    @objc func toggleRestoreOnDisplayChange() {
+        let d = UserDefaults.standard
+        d.set(!d.bool(forKey: kRestoreOnDisplayChange), forKey: kRestoreOnDisplayChange)
     }
 
     @objc func toggleRestoreAtLogin() {
@@ -249,7 +299,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let link = link, let url = URL(string: link) { attrs[.link] = url }
             credits.append(NSAttributedString(string: text, attributes: attrs))
         }
-        add("Saves where your windows are on every Space (Desktop), and puts them back: on demand, or when you log in (reopening the saved apps).\n\n", font: body)
+        add("Saves where your windows are on every Space (Desktop), and puts them back: on demand, when you log in (reopening the saved apps), or when you connect or disconnect a display. Each display setup has its own layout.\n\n", font: body)
         add("Permissions\n", font: bold)
         add("Accessibility, to read and move other apps' windows, titles included. No Screen Recording needed.\n\n", font: body)
         add("Privacy\n", font: bold)
