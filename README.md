@@ -1,4 +1,18 @@
-# 🪟 MacWindowLayoutMenuBar
+<p align="center">
+  <img src="screenshots/banner.png" alt="MacWindowLayoutMenuBar: Save your window layout, get it back when you log in." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/baldwinsung/windowlayout-menubar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/baldwinsung/windowlayout-menubar?color=2ea043"></a>
+  <a href="https://github.com/baldwinsung/windowlayout-menubar/actions/workflows/build.yml"><img alt="CI" src="https://github.com/baldwinsung/windowlayout-menubar/actions/workflows/build.yml/badge.svg"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple">
+  <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-8957e5"></a>
+</p>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/install.sh | bash
+```
 
 A tiny native macOS menu bar app: **save your window layout, and get it back
 when you log in.**
