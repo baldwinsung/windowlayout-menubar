@@ -99,12 +99,13 @@ fi
 # macOS ties Accessibility to the designated requirement. Releases are signed
 # with one fixed certificate, so it normally stays the same and the grant
 # carries over (also from a copy under the old name: same bundle ID). Ad-hoc
-# builds (cdhash) and a first install get a reset.
+# builds (cdhash) and a changed signer get a reset. With no old copy (first
+# install, or after uninstall.sh) there is nothing to clear, or a grant to keep.
 req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' || true; }   # empty if unsigned
 OLD_REQ=""; [ -n "$PREV" ] && OLD_REQ="$(req "$PREV")"
 NEW_REQ="$(req "$NEW")"
 RESET_AX=1
-if [ -n "$OLD_REQ" ] && [ "$OLD_REQ" = "$NEW_REQ" ] && ! printf '%s' "$NEW_REQ" | grep -q cdhash; then
+if { [ -z "$PREV" ] || [ "$OLD_REQ" = "$NEW_REQ" ]; } && [ -n "$NEW_REQ" ] && ! printf '%s' "$NEW_REQ" | grep -q cdhash; then
     RESET_AX=0
 fi
 
@@ -147,14 +148,13 @@ login_item() {
     fi
     wait "$pid"
 }
-# After a rename, register again so Login Items shows the new name.
-if [ "$RENAMED" = 1 ] && [ "$LOGIN" != never ]; then
-    LOGIN=on
-    login_item off || true
-fi
+if [ "$RENAMED" = 1 ] && [ "$LOGIN" != never ]; then LOGIN=on; fi
 LOGIN_NOTE=""
 if [ "$LOGIN" = on ]; then
     echo "🔑 Adding to Open at Login…"
+    # Take it off first: an entry left by an old name or a removed copy
+    # still counts as on, and would keep its old name.
+    login_item off || true
     if login_item on; then LOGIN_NOTE="   Opens at login (change it in the app's menu)."
     else LOGIN_NOTE="   ⚠️ Could not turn on Open at Login: use the app's menu, or System Settings → General → Login Items."; fi
 fi
@@ -166,6 +166,6 @@ version="$(defaults read "$DEST/Contents/Info" CFBundleShortVersionString 2>/dev
 build="$(defaults read "$DEST/Contents/Info" CFBundleVersion 2>/dev/null || echo '?')"
 echo "✅ $APP $version ($build) installed."
 [ -z "$LOGIN_NOTE" ] || echo "$LOGIN_NOTE"
-if [ "$RESET_AX" = 1 ]; then
+if [ "$RESET_AX" = 1 ] || [ -z "$PREV" ]; then
     echo "   When macOS asks, turn it on under System Settings → Privacy & Security → Accessibility."
 fi
