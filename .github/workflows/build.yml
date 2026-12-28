@@ -83,6 +83,8 @@ jobs:
           test ! -e /Applications/MacWindowLayoutMenuBar.app
           sleep 3
           pgrep -x WindowLayoutMenuBar   # launched and still running
+          /Applications/WindowLayoutMenuBar.app/Contents/MacOS/WindowLayoutMenuBar --summary | tee summary.txt
+          grep -q '^WindowLayoutMenuBar [0-9].* · macOS ' summary.txt
           /Applications/WindowLayoutMenuBar.app/Contents/MacOS/WindowLayoutMenuBar --login-item status | tee login.txt
           grep -q 'Login: on' login.txt
           bash uninstall.sh --dry-run --purge

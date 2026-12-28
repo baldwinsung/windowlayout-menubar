@@ -35,5 +35,10 @@ runLoginItemCommand()
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
+// `--summary`: print what Copy Summary copies, and exit.
+if CommandLine.arguments.contains("--summary") {
+    print(delegate.summary())
+    exit(0)
+}
 app.delegate = delegate
 app.run()

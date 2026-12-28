@@ -141,6 +141,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         update.target = self
         helpMenu.addItem(update)
         helpMenu.addItem(.separator())
+        let copy = NSMenuItem(title: "Copy Summary", action: #selector(copySummary), keyEquivalent: "c")
+        copy.target = self
+        helpMenu.addItem(copy)
+        helpMenu.addItem(.separator())
         let github = NSMenuItem(title: "GitHub: baldwinsung", action: #selector(openGitHub), keyEquivalent: "")
         github.target = self
         helpMenu.addItem(github)
@@ -162,6 +166,46 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.flash("✓ \(windows.count)")
             }
         }
+    }
+
+    // MARK: - Copy Summary
+
+    @objc func copySummary() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(summary(), forType: .string)
+    }
+
+    /// Plain text to paste into a chat or a bug report. App names and window
+    /// counts, but no window titles, display serials, computer or user name.
+    func summary() -> String {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let d = UserDefaults.standard
+        func on(_ key: String) -> String { (d.object(forKey: key) as? Bool ?? true) ? "on" : "off" }
+        func date(_ date: Date) -> String { DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short) }
+
+        let displays = Displays.current()
+        let key = Displays.configKey(displays)
+        var lines = [
+            "WindowLayoutMenuBar \(Updater.currentDisplayVersion) · macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            "Accessibility access: " + (WindowManager.isTrusted ? "on" : "OFF"),
+            "Open at Login: \(SMAppService.mainApp.status == .enabled ? "on" : "off"), Restore at Login: \(on(kRestoreAtLogin)), Restore When Displays Change: \(on(kRestoreOnDisplayChange))",
+            "Displays now: " + Displays.describe(displays),
+        ]
+        if let layout = store.layouts[key] {
+            let desktops = Set(layout.windows.compactMap(\.spaceID)).count
+            lines.append("Saved for this setup: \(layout.windows.count) windows, \(desktops) desktops, \(date(layout.updated))")
+            let apps = Dictionary(grouping: layout.windows, by: \.appName).sorted { $0.key < $1.key }
+            lines += apps.map { "  \($0.key): \($0.value.count)" }
+        } else {
+            lines.append("Saved for this setup: nothing")
+        }
+        let others = store.layouts.values.filter { $0.key != key }.sorted { $0.updated > $1.updated }
+        if !others.isEmpty {
+            lines.append("Other saved setups: \(others.count)")
+            lines += others.prefix(10).map { "  \(Displays.describe($0.displays)): \($0.windows.count) windows, \(date($0.updated))" }
+        }
+        lines.append("Last restore: " + (restoring ? "running now" : lastRestore ?? "none since the app started"))
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Restore

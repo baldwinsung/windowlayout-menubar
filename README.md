@@ -34,6 +34,11 @@ The rest of the menu matches [proxy-menubar](https://github.com/baldwinsung/prox
 **GitHub**. Check for Updates… also runs quietly at launch and retitles the item
 **⬆︎ Update to …** when a newer release is out.
 
+**Help → Copy Summary** (⌘C) copies the app's state as text for a chat or a
+bug report: versions, permission, displays, saved windows per app and the last
+restore. No window titles.
+
+
 > ⚠️ **Disclaimer:** This software is provided "as is", without warranty of any kind. The author(s) are not liable for any damages or issues arising from the use of this software. Use at your own risk. See [LICENSE](LICENSE) for full details.
 
 > 🤖 **AI Disclosure:** This project was created with assistance from [Claude](https://claude.ai) by Anthropic.
