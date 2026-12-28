@@ -1,4 +1,4 @@
-// MacWindowLayoutMenuBar
+// WindowLayoutMenuBar
 // Created with assistance from Claude (https://claude.ai) by Anthropic.
 // MIT License — see LICENSE file for details.
 
@@ -11,7 +11,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     let store = LayoutStore.shared
     /// Accessibility calls block on the target app, so they run off the main thread.
-    let axQueue = DispatchQueue(label: "MacWindowLayoutMenuBar.ax", qos: .userInitiated)
+    let axQueue = DispatchQueue(label: "WindowLayoutMenuBar.ax", qos: .userInitiated)
     /// The menu is rebuilt on every open, so keep the title, not the item
     /// (an NSMenuItem can only be in one menu at a time).
     var updateTitle = "Check for Updates…"
@@ -134,7 +134,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Help submenu
         let helpMenu = NSMenu()
-        let about = NSMenuItem(title: "About MacWindowLayoutMenuBar", action: #selector(showAbout), keyEquivalent: "")
+        let about = NSMenuItem(title: "About WindowLayoutMenuBar", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         helpMenu.addItem(about)
         let update = NSMenuItem(title: updateTitle, action: #selector(checkForUpdates), keyEquivalent: "")
@@ -255,7 +255,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.window.level = .floating
         alert.messageText = "Allow Accessibility access"
         alert.informativeText = """
-            MacWindowLayoutMenuBar reads where other apps' windows are through the Accessibility API.
+            WindowLayoutMenuBar reads where other apps' windows are through the Accessibility API.
 
             Turn it on in System Settings → Privacy & Security → Accessibility. \
             If it is already on (after an update), remove it with − and add it again.
@@ -330,7 +330,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if !quiet { self.offerUpdate(rel) }
                 case .success:
                     self.updateTitle = "Check for Updates…"
-                    if !quiet { self.showAlert("You're up to date", message: "MacWindowLayoutMenuBar \(Updater.currentDisplayVersion) is the latest version.") }
+                    if !quiet { self.showAlert("You're up to date", message: "WindowLayoutMenuBar \(Updater.currentDisplayVersion) is the latest version.") }
                 case .failure(let err):
                     self.updateTitle = "Check for Updates…"
                     if !quiet { self.showAlert("Update check failed", message: err.localizedDescription) }
@@ -343,7 +343,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bringToFront()
         let alert = NSAlert()
         alert.window.level = .floating
-        alert.messageText = "MacWindowLayoutMenuBar \(rel.displayVersion) is available"
+        alert.messageText = "WindowLayoutMenuBar \(rel.displayVersion) is available"
         alert.informativeText = "You have \(Updater.currentDisplayVersion).\n\n\(rel.notes)\n\nInstalling quits the app, replaces it in /Applications and reopens it. Saved layouts and the Accessibility permission are kept."
         alert.addButton(withTitle: "Install & Relaunch")
         alert.addButton(withTitle: "Release Notes")

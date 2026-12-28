@@ -25,7 +25,7 @@ jobs:
           echo "tag=v$version.$build" >> "$GITHUB_OUTPUT"
 
       - name: Shell check
-        run: bash -n bundle.sh build.sh install.sh
+        run: bash -n bundle.sh build.sh install.sh uninstall.sh
 
       # A fixed self-signed certificate: macOS ties the Accessibility grant to
       # the signature's designated requirement, which then stays the same from
@@ -54,26 +54,39 @@ jobs:
           SIGN_IDENTITY: ${{ steps.sign.outputs.identity || '-' }}
         run: |
           BUILD_NUMBER=${{ steps.v.outputs.build }} ./bundle.sh
-          app=dist/MacWindowLayoutMenuBar.app
+          app=dist/WindowLayoutMenuBar.app
           codesign -dv "$app" 2>&1 | grep -E 'Identifier|Signature|Authority'
           codesign -d -r- "$app" 2>&1 | grep designated
-          lipo -archs "$app/Contents/MacOS/MacWindowLayoutMenuBar"
+          lipo -archs "$app/Contents/MacOS/WindowLayoutMenuBar"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
 
       - name: Package
         run: |
           cd dist
-          ditto -c -k --keepParent MacWindowLayoutMenuBar.app MacWindowLayoutMenuBar.zip
-          shasum -a 256 MacWindowLayoutMenuBar.zip > MacWindowLayoutMenuBar.zip.sha256
-          cat MacWindowLayoutMenuBar.zip.sha256
+          ditto -c -k --keepParent WindowLayoutMenuBar.app WindowLayoutMenuBar.zip
+          shasum -a 256 WindowLayoutMenuBar.zip > WindowLayoutMenuBar.zip.sha256
+          cat WindowLayoutMenuBar.zip.sha256
+          # MacWindowLayoutMenuBar's updater asks for these names; same file, so it can update itself.
+          cp WindowLayoutMenuBar.zip MacWindowLayoutMenuBar.zip
+          cp WindowLayoutMenuBar.zip.sha256 MacWindowLayoutMenuBar.zip.sha256
 
-      - name: Install test (install.sh on the built zip)
+      - name: Install and uninstall test
         run: |
-          OPEN_AS_UID=$(id -u) bash install.sh --zip dist/MacWindowLayoutMenuBar.zip --sha256 dist/MacWindowLayoutMenuBar.zip.sha256 || true
-          test -d /Applications/MacWindowLayoutMenuBar.app
+          mkdir -p /Applications/MacWindowLayoutMenuBar.app/Contents   # a copy under the old name
+          bash install.sh --zip dist/WindowLayoutMenuBar.zip --sha256 dist/WindowLayoutMenuBar.zip.sha256
+          test -d /Applications/WindowLayoutMenuBar.app
+          test ! -e /Applications/MacWindowLayoutMenuBar.app
           sleep 3
-          pgrep -x MacWindowLayoutMenuBar   # launched and still running
-          pkill -x MacWindowLayoutMenuBar || true
+          pgrep -x WindowLayoutMenuBar   # launched and still running
+          /Applications/WindowLayoutMenuBar.app/Contents/MacOS/WindowLayoutMenuBar --login-item status | tee login.txt
+          grep -q 'Login: on' login.txt
+          bash uninstall.sh --dry-run --purge
+          test -d /Applications/WindowLayoutMenuBar.app
+          cp -R /Applications/WindowLayoutMenuBar.app "$RUNNER_TEMP/"
+          bash uninstall.sh --purge
+          test ! -e /Applications/WindowLayoutMenuBar.app
+          if pgrep -x WindowLayoutMenuBar; then exit 1; fi
+          "$RUNNER_TEMP/WindowLayoutMenuBar.app/Contents/MacOS/WindowLayoutMenuBar" --login-item status
 
       - name: Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -81,6 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git log -1 --format='%s%n%n%b' | grep -v '^Co-Authored-By' > notes.txt
-          gh release create "${{ steps.v.outputs.tag }}" dist/MacWindowLayoutMenuBar.zip dist/MacWindowLayoutMenuBar.zip.sha256 install.sh \
-            --target "$GITHUB_SHA" --title "MacWindowLayoutMenuBar ${{ steps.v.outputs.version }} (${{ steps.v.outputs.build }})" \
+          gh release create "${{ steps.v.outputs.tag }}" dist/WindowLayoutMenuBar.zip dist/WindowLayoutMenuBar.zip.sha256 install.sh uninstall.sh \
+            dist/MacWindowLayoutMenuBar.zip dist/MacWindowLayoutMenuBar.zip.sha256 \
+            --target "$GITHUB_SHA" --title "WindowLayoutMenuBar ${{ steps.v.outputs.version }} (${{ steps.v.outputs.build }})" \
             --notes-file notes.txt

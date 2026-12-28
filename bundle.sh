@@ -1,5 +1,5 @@
 #!/bin/bash
-# bundle.sh — build MacWindowLayoutMenuBar.app (universal with full Xcode) into dist/.
+# bundle.sh — build WindowLayoutMenuBar.app (universal with full Xcode) into dist/.
 # Signed with $SIGN_IDENTITY (CI: the fixed self-signed certificate, so macOS
 # keeps the Accessibility grant across updates), else ad-hoc.
 # Used by build.sh (local install) and by CI (.github/workflows/build.yml).
@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="MacWindowLayoutMenuBar"
+APP="WindowLayoutMenuBar"
 BUNDLE_ID="com.baldwinsung.MacWindowLayoutMenuBar"
 VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"

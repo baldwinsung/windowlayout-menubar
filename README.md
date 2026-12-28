@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="screenshots/banner.png" alt="MacWindowLayoutMenuBar: Save your window layout, get it back when you log in." width="100%">
+  <img src="screenshots/banner.png" alt="WindowLayoutMenuBar: Save your window layout, get it back when you log in." width="100%">
 </p>
 
 <p align="center">
@@ -56,11 +56,27 @@ a proxy, `export https_proxy=…` first (curl doesn't read PAC files).
 From source (needs Xcode command line tools: `xcode-select --install`):
 `git clone https://github.com/baldwinsung/windowlayout-menubar.git && cd windowlayout-menubar && ./build.sh`
 
+Called MacWindowLayoutMenuBar before 2026-12-28; the installer removes the old
+copy, and your saved layouts, settings and Accessibility permission carry over.
+
+### Options
+
+The installer adds the app to **Open at Login**; turn it off any time in the
+app's menu. Updates from the app's menu keep your choice. To install without
+changing Open at Login:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/install.sh | bash -s -- --no-login
+```
+
+On its very first launch the app also turns on Open at Login itself, because
+**Restore at Login** needs it.
+
 ### Accessibility permission
 
 Reading other apps' window positions needs **Accessibility** access: System
 Settings → Privacy & Security → Accessibility → turn on
-**MacWindowLayoutMenuBar**. The app asks on first launch.
+**WindowLayoutMenuBar**. The app asks on first launch.
 
 Releases are signed with a fixed self-signed certificate (no Apple
 Developer ID). macOS ties the permission to the signature's requirement,
@@ -89,6 +105,20 @@ The window list has no titles without Screen Recording, so titles come from
 Accessibility: the current Space's windows directly, and windows on other
 Spaces through the same element probe that restore uses (only for apps with
 an untitled window, and it stops once it has found them all).
+
+## Uninstall
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/windowlayout-menubar/main/uninstall.sh | bash
+```
+
+Quits WindowLayoutMenuBar, takes it out of Open at Login and removes it (also copies under
+earlier names). Your settings are kept. Add options after `bash -s --`:
+
+| Option | What it does |
+|---|---|
+| `--purge` | also removes its settings, saved window layouts, caches and permissions |
+| `--dry-run` | shows what would be removed, changes nothing |
 
 ## How restore works
 
@@ -181,7 +211,7 @@ No analytics or telemetry. The only network use is the update check against GitH
 ## Build
 
 ```bash
-./bundle.sh     # → dist/MacWindowLayoutMenuBar.app (universal; ad-hoc signed unless SIGN_IDENTITY is set)
+./bundle.sh     # → dist/WindowLayoutMenuBar.app (universal; ad-hoc signed unless SIGN_IDENTITY is set)
 ./build.sh      # bundle + install to /Applications + launch
 ```
 

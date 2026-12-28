@@ -1,4 +1,4 @@
-// MacWindowLayoutMenuBar
+// WindowLayoutMenuBar
 // Created with assistance from Claude (https://claude.ai) by Anthropic.
 // MIT License — see LICENSE file for details.
 
@@ -114,7 +114,7 @@ final class LayoutStore {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard let file = try? dec.decode(LayoutFile.self, from: data) else {
-            NSLog("MacWindowLayoutMenuBar: could not parse \(fileURL.path); starting empty")
+            NSLog("WindowLayoutMenuBar: could not parse \(fileURL.path); starting empty")
             return
         }
         layouts = Dictionary(file.layouts.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -129,7 +129,7 @@ final class LayoutStore {
             let file = LayoutFile(layouts: layouts.values.sorted { $0.updated > $1.updated })
             try enc.encode(file).write(to: fileURL, options: .atomic)
         } catch {
-            NSLog("MacWindowLayoutMenuBar: save failed: \(error)")
+            NSLog("WindowLayoutMenuBar: save failed: \(error)")
         }
     }
 

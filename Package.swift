@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacWindowLayoutMenuBar",
+    name: "WindowLayoutMenuBar",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "MacWindowLayoutMenuBar", targets: ["MacWindowLayoutMenuBar"])
+        .executable(name: "WindowLayoutMenuBar", targets: ["WindowLayoutMenuBar"])
     ],
     targets: [
-        .executableTarget(name: "MacWindowLayoutMenuBar", path: "Sources/MacWindowLayoutMenuBar")
+        .executableTarget(name: "WindowLayoutMenuBar", path: "Sources/WindowLayoutMenuBar")
     ]
 )
