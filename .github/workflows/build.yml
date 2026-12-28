@@ -72,8 +72,13 @@ jobs:
 
       - name: Install and uninstall test
         run: |
-          mkdir -p /Applications/MacWindowLayoutMenuBar.app/Contents   # a copy under the old name
+          mkdir -p /Applications/MacWindowLayoutMenuBar.app/Contents   # an unsigned copy under the old name
           bash install.sh --zip dist/WindowLayoutMenuBar.zip --sha256 dist/WindowLayoutMenuBar.zip.sha256
+          pkill -x WindowLayoutMenuBar || true
+          # A copy with the same signer under the old name: Accessibility must not be reset.
+          mv /Applications/WindowLayoutMenuBar.app /Applications/MacWindowLayoutMenuBar.app
+          bash install.sh --zip dist/WindowLayoutMenuBar.zip --sha256 dist/WindowLayoutMenuBar.zip.sha256 | tee install.txt
+          if [ -n "${{ steps.sign.outputs.identity }}" ] && grep -q 'When macOS asks' install.txt; then exit 1; fi
           test -d /Applications/WindowLayoutMenuBar.app
           test ! -e /Applications/MacWindowLayoutMenuBar.app
           sleep 3

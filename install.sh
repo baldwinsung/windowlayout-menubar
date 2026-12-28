@@ -100,7 +100,7 @@ fi
 # with one fixed certificate, so it normally stays the same and the grant
 # carries over (also from a copy under the old name: same bundle ID). Ad-hoc
 # builds (cdhash) and a first install get a reset.
-req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p'; }
+req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' || true; }   # empty if unsigned
 OLD_REQ=""; [ -n "$PREV" ] && OLD_REQ="$(req "$PREV")"
 NEW_REQ="$(req "$NEW")"
 RESET_AX=1
